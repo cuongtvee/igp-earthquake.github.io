@@ -68,6 +68,16 @@ TIME_PATTERNS=[
 ]
 
 
+EN_TIME = re.compile(
+    r'\bAn earthquake occurred at (\d{1,2}):(\d{2}):(\d{2}) local time '
+    r'\((?:GMT|UTC)\s*\+\s*7\) on ([A-Za-z]+) (\d{1,2}), (\d{4})\b', re.I)
+MONTHS = 'january february march april may june july august september october november december'.split()
+EN_FIELDS = re.compile(
+    r', with a magnitude of (?P<magnitude>\d+(?:\.\d+)?) and a focal depth of '
+    r'(?:about )?(?P<depth_km>\d+(?:\.\d+)?) km\. The epicenter was located at '
+    r'\((?P<latitude>\d+(?:\.\d+)?)°N, (?P<longitude>\d+(?:\.\d+)?)°E\)', re.I)
+
+
 def event_time(text):
     """Require explicit time zone and complete seconds/date; never use publication date."""
     matches=[]
@@ -83,6 +93,11 @@ def event_time(text):
             tz=timezone(timedelta(hours=7)) if local else timezone.utc
             dt=datetime(int(y),int(mo),int(d),int(h),int(mi),int(s),int((frac or '').ljust(6,'0')),tzinfo=tz).astimezone(timezone.utc)
             matches.append((dt,m.start()))
+    for m in EN_TIME.finditer(text):
+        h, minute, sec, month, day, year = m.groups()
+        local = datetime(int(year), MONTHS.index(month.lower()) + 1, int(day),
+                         int(h), int(minute), int(sec), tzinfo=timezone(timedelta(hours=7)))
+        matches.append((local.astimezone(timezone.utc), m.start()))
     if not matches:raise ValueError('unrecognized GMT time or explicit local event time')
     if len({dt for dt,_ in matches})!=1:raise ValueError('conflicting explicit event times')
     return matches[0][0],min(pos for _,pos in matches)
@@ -100,6 +115,17 @@ def article(html,url,item):
     try: published=datetime.fromisoformat(published.replace('Z','+00:00')).date().isoformat() if published else None
     except ValueError: published=None
     row={'source':'igp-vast.vn','item_id':item,'article_url':url,'slug':urlparse(url).path.rsplit('/',1)[-1].partition('-')[2] or None,'title':title,'published_date':published,'event':{'event_time_gmt':dt.isoformat().replace('+00:00','Z'),'event_time_hanoi':dt.astimezone(timezone(timedelta(hours=7))).isoformat()},'raw_text':raw,'images':[]}
+    english = EN_TIME.match(raw)
+    if english:
+        fields = EN_FIELDS.match(raw, english.end())
+        if not fields:
+            raise ValueError('unrecognized English seismic fields')
+        row['event'].update({k: float(v) for k, v in fields.groupdict().items()})
+        row['language'] = 'en'
+        row['title'] = next((v for v in titles if re.search(r'earthquake report', v, re.I)), title)
+        location = re.match(r' in (.+?)\. The level of disaster risk is ([0-5])\.', raw[fields.end():], re.I)
+        if location:
+            row['event'].update(location_text=location[1], risk_level=int(location[2]))
     n=normalize(row,1)
     if any(n[k] is None for k in ('magnitude','latitude','longitude')):raise ValueError('unrecognized seismic fields')
     for k in ('magnitude','latitude','longitude','depth_km','location_text','risk_level'):row['event'][k]=n[k]

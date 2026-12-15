@@ -76,12 +76,24 @@ def normalize(a, line):
         if result[k] is None: flags.append('missing_'+k)
     return result
 
+def translation_key(article):
+    """Only match explicit English reports against complete Vietnamese observations."""
+    if article.get('source') != 'igp-vast.vn':
+        return None
+    if article.get('language') != 'en' and not re.match(r'(?:Vào\s+)?hồi\b', str(article.get('raw_text') or ''), re.I):
+        return None
+    event = article.get('event') or {}
+    key = tuple(event.get(k) for k in ('event_time_gmt','latitude','longitude','magnitude','depth_km'))
+    if parse_time(key[0]) and all(type(x) in (int,float) and math.isfinite(x) for x in key[1:]):
+        return key
+
+
 def build(src,out):
     # Build connected identity groups first, so later aliases can bridge earlier
     # records without leaving duplicate groups. Keep the earliest record and
     # retain conflicting values as audit evidence, not new physical events.
     candidates=[]; errors=[]; duplicates=[]; count=0
-    parent=[]; aliases={}
+    parent=[]; aliases={}; vietnamese={}; english=[]
     def root(i):
         while parent[i]!=i:
             parent[i]=parent[parent[i]]; i=parent[i]
@@ -98,20 +110,38 @@ def build(src,out):
             r=normalize(a,i)
         except (ValueError,TypeError,AttributeError) as ex: errors.append({'line':i,'error':str(ex)}); continue
         j=len(candidates); candidates.append(r); parent.append(j)
+        key = translation_key(a)
+        if key:
+            if a.get('language') == 'en':
+                english.append((j,key))
+            else:
+                vietnamese.setdefault(key,set()).add(j)
         keys=[('id',r['event_id'])]
         if r['article_url']: keys.append(('url',r['article_url']))
         for key in keys:
             if key in aliases: union(j,aliases[key])
             else: aliases[key]=j
+    translations = set()
+    for j,key in english:
+        matches = {root(i) for i in vietnamese.get(key,())}
+        if len(matches) == 1 and root(j) == j and j not in matches:
+            parent[j] = next(iter(matches))
+            translations.add(j)
     records={}
     conflict_fields=('item_id','article_url','event_time_utc','magnitude','latitude','longitude','depth_km','location_text','risk_level')
-    for j,r in enumerate(candidates):
+    for j in sorted(range(len(candidates)), key=lambda i: root(i) != i):
+        r = candidates[j]
         group=root(j)
         if group not in records:
             records[group]=r; continue
         old=records[group]; conflicts=[k for k in conflict_fields if old[k] is not None and r[k] is not None and old[k]!=r[k]]
+        if j in translations:
+            conflicts = [k for k in conflicts if k not in ('item_id','article_url','location_text')]
         duplicates.append({'event_id':old['event_id'],'line':r['source_lines'][0],'conflicts':conflicts,'item_id':r['item_id'],'article_url':r['article_url']})
         old['source_lines'].extend(r['source_lines'])
+        if j in translations:
+            duplicates[-1]['reason'] = 'translation'
+            old['source_lines'].sort()
         if conflicts and 'duplicate_conflict' not in old['quality_flags']: old['quality_flags'].append('duplicate_conflict')
         for k in ('event_time_utc','event_time_hanoi','magnitude','latitude','longitude','depth_km','location_text','risk_level','article_url','title','published_date'):
             if old[k] is None and r[k] is not None:

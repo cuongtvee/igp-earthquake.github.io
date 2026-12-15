@@ -127,6 +127,39 @@ class RobustCrawlerTest(unittest.TestCase):
     with self.assertRaisesRegex(RuntimeError,'forward source pagination'):crawl(p,pages=3)
    self.assertEqual(p.read_bytes(),original)
 
+class EnglishBulletinTest(unittest.TestCase):
+    # Reduced from IGP 5225, quarantined in run 49501394221.
+    body = ('An earthquake occurred at 19:42:36 local time (GMT+7) on October 13, 2026, '
+            'with a magnitude of 3.7 and a focal depth of about 8.1 km. '
+            'The epicenter was located at (14.739°N, 108.311°E) in Kon Plong Commune, '
+            'Quang Ngai Province. The level of disaster risk is 0.')
+
+    def parse(self, body):
+        return article(f'<h2>IES earthquake report</h2><p>{body}</p>',
+                       'http://igp-vast.vn/index.php/vi/tin-dong-dat/item/5225-report', '5225')
+
+    def test_english_report(self):
+        row = self.parse(self.body)
+        self.assertEqual(row['title'], 'IES earthquake report')
+        self.assertEqual(row['event'], {
+            'event_time_gmt': '2026-10-13T12:42:36Z',
+            'event_time_hanoi': '2026-10-13T19:42:36+07:00',
+            'magnitude': 3.7, 'depth_km': 8.1, 'latitude': 14.739, 'longitude': 108.311,
+            'location_text': 'Kon Plong Commune, Quang Ngai Province', 'risk_level': 0,
+        })
+
+    def test_rollover(self):
+        row = self.parse(self.body.replace('19:42', '01:42').replace('October 13', 'January 1'))
+        self.assertEqual(row['event']['event_time_gmt'], '2025-12-31T18:42:36Z')
+
+    def test_reject_ambiguous_or_invalid(self):
+        for body in (self.body.replace('(GMT+7)', ''), self.body.replace('GMT+7', 'GMT+8'),
+                     self.body.replace('14.739', '94.739'), self.body.replace('°E', ''),
+                     self.body + ' ' + self.body.replace('19:42', '20:42')):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                self.parse(body)
+
+
 class K2PaginationRegression(unittest.TestCase):
  def test_live_k2_markup(self):
   from crawl import next_page,BASE

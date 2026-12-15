@@ -5,6 +5,10 @@ import json
 import re
 from pathlib import Path
 from urllib.parse import urlparse
+if __package__:
+    from .normalize import translation_key
+else:
+    from normalize import translation_key
 
 ITEM = re.compile(r'/tin-dong-dat/item/(\d+)(?:[-/]|$)')
 
@@ -52,10 +56,22 @@ def verify(before, after, before_quality=None, after_quality=None):
         for q, digest, count in ((q0,result['before_sha256'],len(old)),(q1,result['after_sha256'],len(old)+len(new))):
             if q['input_sha256'] != digest or q['input_records'] != count or q['invalid_records'] != 0:
                 raise ValueError('Quality report does not match input or contains invalid records')
-        if q1['unique_records'] != q0['unique_records']+len(new) or q1['duplicate_records'] != q0['duplicate_records']:
+        previous = {r['item_id'] for r in q0['duplicates'] if r.get('reason') == 'translation'}
+        current = {r['item_id'] for r in q1['duplicates'] if r.get('reason') == 'translation'}
+        translations = current - previous
+        if translations:
+            vietnamese = {translation_key(r) for r in old + new if r.get('language') != 'en'} - {None}
+            confirmed = {r.get('item_id') for r in old + new if r.get('language') == 'en'
+                         and translation_key(r) in vietnamese}
+            if not translations <= confirmed:
+                raise ValueError('Unconfirmed translation')
+        added_events = len(new) - len(translations)
+        if added_events < 0 or not previous <= current or q1['unique_records'] != q0['unique_records']+added_events or q1['duplicate_records'] != q0['duplicate_records']+len(translations):
             raise ValueError('Unexpected normalized identity changes')
-        if q1['mapped_records'] != q0['mapped_records']+len(new):
+        if q1['mapped_records'] != q0['mapped_records']+added_events:
             raise ValueError('New records missing valid mapped coordinates or existing mappings changed')
+        result['added_events'] = added_events
+        result['translation_ids'] = sorted(translations)
         result['quality_gate_pass'] = True
         result['before_unique'] = q0['unique_records']
         result['after_unique'] = q1['unique_records']
