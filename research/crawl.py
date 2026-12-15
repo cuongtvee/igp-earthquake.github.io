@@ -38,18 +38,25 @@ def links(html,base=BASE):
         if u.scheme in ('http','https') and u.netloc=='igp-vast.vn' and m:result[m[1]]=u._replace(scheme=urlparse(base).scheme,query='',fragment='').geturl()
     return result
 
-def next_offset(html,base,current):
-    """Follow the nearest forward listing offset advertised by the source."""
-    offsets=set()
+def next_page(html,base,current):
+    """Return the next offset and its advertised parameter, preserving K2 start."""
+    candidates=[]
     for href in parse(html).links:
         u=urlparse(urljoin(base,href)); query=parse_qs(u.query)
         if u.netloc!='igp-vast.vn' or u.scheme not in ('http','https') or u.path.rstrip('/')!=urlparse(base).path.rstrip('/'):
             continue
-        values=query.get('limitstart',[])
+        keys=[k for k in ('start','limitstart') if k in query]
+        if len(keys)!=1:continue
+        key=keys[0];values=query[key]
         if len(values)==1 and values[0].isdigit():
             n=int(values[0])
-            if n>current:offsets.add(n)
-    return min(offsets,default=None)
+            if n>current:candidates.append((n,key))
+    return min(candidates,key=lambda pair:(pair[0],pair[1]!='start'),default=None)
+
+
+def next_offset(html,base,current):
+    page=next_page(html,base,current)
+    return page[0] if page else None
 
 
 ZONE=r'(?:giờ\s*)?(GMT|UTC|Hà\s*Nội|Việt\s*Nam|UTC\s*\+\s*7|GMT\s*\+\s*7)'
@@ -119,7 +126,7 @@ def crawl(path,pages=30,step=None,*,mode='incremental',start_page=0,overlap=2,sc
         m=ITEM.search(urlparse(a.get('article_url') or '').path)
         if m:known.add(m[1])
     new=[];seen=set();streak=0;signatures=set();complete=False;failures=[];listings=[]
-    offset=start_page*(step or 1)
+    offset=start_page*(step or 1);parameter='limitstart'
     if evidence is not None:evidence.mkdir(parents=True,exist_ok=True)
     def report():
         return {'mode':mode,'pagination':'explicit_step' if step is not None else 'source_links',
@@ -132,7 +139,7 @@ def crawl(path,pages=30,step=None,*,mode='incremental',start_page=0,overlap=2,sc
     try:
         robots=RobotFileParser(scheme+'://igp-vast.vn/robots.txt');robots.read()
         for i in range(pages):
-            url=f'{base}?limitstart={offset}'
+            url=f'{base}?{parameter}={offset}'
             html=fetch(url,robots)
             if evidence is not None:(evidence/f'listing-{offset}.html').write_text(html,encoding='utf-8')
             found=links(html,base)
@@ -140,8 +147,9 @@ def crawl(path,pages=30,step=None,*,mode='incremental',start_page=0,overlap=2,sc
             signature=frozenset(found)
             if signature in signatures:raise RuntimeError('Repeated listing page; pagination requires review')
             signatures.add(signature)
-            forward=offset+step if step is not None else next_offset(html,base,offset)
-            listings.append({'offset':offset,'next_offset':forward,'ids':list(found),'unknown':sum(item not in known for item in found)})
+            next_link=(offset+step,parameter) if step is not None else next_page(html,base,offset)
+            forward=next_link[0] if next_link else None
+            listings.append({'offset':offset,'url':url,'next_offset':forward,'next_parameter':next_link[1] if next_link else None,'ids':list(found),'unknown':sum(item not in known for item in found)})
             print(f'Listing page {i} offset {offset}: {len(found)} IDs, {listings[-1]["unknown"]} unknown; next={forward}',flush=True)
             streak=streak+1 if set(found)<=known else 0
             for item,article_url in found.items():
@@ -165,7 +173,7 @@ def crawl(path,pages=30,step=None,*,mode='incremental',start_page=0,overlap=2,sc
                 complete=True;break
             if i+1<pages and forward is None:
                 raise RuntimeError('No forward source pagination link before acceptance boundary; catalog unchanged')
-            if forward is not None:offset=forward
+            if next_link is not None:offset,parameter=next_link
         if failures:raise RuntimeError(f'{len(failures)} unresolved article(s); catalog unchanged; inspect quarantine evidence')
         if mode=='incremental' and not complete:
             raise RuntimeError('Known-page overlap not reached; increase --pages or run explicit backfill; catalog unchanged')

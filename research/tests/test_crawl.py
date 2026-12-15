@@ -126,3 +126,26 @@ class RobustCrawlerTest(unittest.TestCase):
    with patch('crawl.RobotFileParser'),patch('crawl.fetch',return_value='<a href="/index.php/vi/tin-dong-dat/item/1-test">x</a>'):
     with self.assertRaisesRegex(RuntimeError,'forward source pagination'):crawl(p,pages=3)
    self.assertEqual(p.read_bytes(),original)
+
+class K2PaginationRegression(unittest.TestCase):
+ def test_live_k2_markup(self):
+  from crawl import next_page,BASE
+  html='<link href="http://igp-vast.vn/index.php/vi/tin-dong-dat?limitstart=0"><div class="k2Pagination"><ul><li><a class="pagenav" href="/index.php/vi/tin-dong-dat?start=12">3</a></li><li class="pagination-next"><a class="pagenav" href="/index.php/vi/tin-dong-dat?start=6">Trang sau</a></li><li class="pagination-end"><a href="/index.php/vi/tin-dong-dat?start=2418">End</a></li></ul></div>'
+  self.assertEqual(next_page(html,BASE,0),(6,'start'))
+
+ def test_requests_use_advertised_parameter(self):
+  from crawl import BASE
+  with TemporaryDirectory() as tmp:
+   p=Path(tmp)/'input.jsonl';p.write_text('{"item_id":"1"}\n{"item_id":"2"}\n')
+   original=p.read_bytes();requested=[]
+   pages={BASE+'?limitstart=0':('3',6),BASE+'?start=6':('1',12),BASE+'?start=12':('2',None)}
+   def fetch_page(url,robots):
+    if url in pages:
+     requested.append(url);item,offset=pages[url]
+     return f'<a href="/index.php/vi/tin-dong-dat/item/{item}-test">x</a>'+(f'<a href="?start={offset}">next</a>' if offset is not None else '')
+    if 'item/3-' in url:return '<p>bulletin</p>'
+    raise AssertionError('Unexpected URL '+url)
+   with patch('crawl.RobotFileParser'),patch('crawl.fetch',side_effect=fetch_page),patch('crawl.article',return_value={'item_id':'3'}):
+    self.assertEqual(crawl(p,pages=3),1)
+   self.assertEqual(requested,list(pages))
+   self.assertTrue(p.read_bytes().startswith(original))
