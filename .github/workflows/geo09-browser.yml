@@ -3,7 +3,7 @@ on:
   pull_request:
     paths: ['research/**', 'data/**', '.github/workflows/**']
   push:
-    branches: ['dev/geo-v1']
+    branches: ['dev/geo-v1', 'dev/geo-10']
     paths: ['research/**', 'data/**', '.github/workflows/**']
   workflow_dispatch:
 permissions:
@@ -53,6 +53,13 @@ jobs:
                   expect(page).to_have_url(base + 'research/map/', timeout=60000)
                   expect(page.locator('#status')).to_contain_text(f'{len(rows)}/{len(rows)}', timeout=60000)
                   expect(page.locator('#error')).to_have_text('')
+                  metadata = json.loads(Path('_geo_site/research/data/catalog-metadata.json').read_text())
+                  expected = {
+                      'not_checked': 'Chưa ghi nhận lần kiểm tra thành công',
+                      'no_change': 'Không có bản tin mới',
+                      'updated': f"Đã bổ sung {metadata['new_articles']} bản tin",
+                  }[metadata['update_status']]
+                  expect(page.locator('#catalog-meta')).to_contain_text(expected)
                   expect(page.locator('#map canvas').first).to_be_visible(timeout=30000)
                   expect(page.locator('#fit')).to_be_enabled()
                   expect(page.locator('#catalog-meta')).to_contain_text('Build:')
