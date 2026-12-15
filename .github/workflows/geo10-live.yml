@@ -33,6 +33,21 @@ jobs:
           cp data/articles.jsonl /tmp/geo10/baseline.jsonl
           cp research/data/quality-report.json /tmp/geo10/baseline-report.json
           cp data/articles.jsonl /tmp/geo10/candidate.jsonl
+      - name: Diagnose official IGP source connectivity
+        run: |
+          python - <<'PY' | tee /tmp/geo10/source-connectivity.log
+          import urllib.request, urllib.error
+          for scheme in ('https','http'):
+              url = scheme + '://igp-vast.vn/robots.txt'
+              try:
+                  request=urllib.request.Request(url, headers={'User-Agent':'GEOResearchCatalog/1.0'})
+                  with urllib.request.urlopen(request, timeout=15) as response:
+                      print(url, 'HTTP', response.status, 'final URL:', response.geturl())
+              except urllib.error.HTTPError as exc:
+                  print(url, 'HTTP', exc.code, 'final URL:', exc.geturl())
+              except (OSError, urllib.error.URLError) as exc:
+                  print(url, type(exc).__name__, str(exc))
+          PY
       - name: Read-only live crawl (candidate only)
         run: |
           set -o pipefail
