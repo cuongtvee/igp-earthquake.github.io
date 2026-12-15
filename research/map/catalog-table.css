@@ -14,6 +14,10 @@ dialog.geo-preview{padding:0;width:min(1040px,96vw);max-width:96vw;border:0;bord
 .geo-actions,.geo-note{padding:16px 20px}
 .geo-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .geo-actions>div{margin-right:auto}
+.geo-source-option{display:flex;flex-direction:row;align-items:center;gap:8px;padding:9px 10px;font:500 14px system-ui;cursor:pointer;border-radius:8px;background:#f1f5f7}
+.geo-source-option input{width:17px;height:17px;margin:0;accent-color:#116657;cursor:pointer}
+.geo-preview:has(.geo-source-option input:checked) table{min-width:960px}
+.geo-preview tbody a{font:500 13px system-ui;color:#0755a5;text-decoration:underline;text-underline-offset:2px}
 .geo-actions strong{font-size:20px}
 .geo-actions strong+div,.geo-note{color:#506578;font-size:13px}
 .geo-actions .geo-close{background:#edf2f5;color:#173447}

@@ -21,6 +21,17 @@ test('numbers beyond the first page and handles empty results',()=>{
   assert.equal(tableRows(Array(120).fill({}))[119][0],120);
 });
 
+test('source column follows sorted records, keeps the default layout and excludes unsafe links',()=>{
+  const rows = [
+    {event_time_utc:'2026-01-02T00:00:00Z',article_url:'https://igp-vast.vn/item/2'},
+    {event_time_utc:'2026-01-01T00:00:00Z',article_url:'http://igp-vast.vn/item/1'},
+    {article_url:'javascript:alert(1)'}, {}
+  ];
+  const linked = tableRows(rows,undefined,true);
+  assert.deepEqual(linked.map(row=>row[11]),[rows[1].article_url,rows[0].article_url,null,null]);
+  assert.deepEqual(linked.map(row=>row.slice(0,11)),tableRows(rows));
+});
+
 test('recovers raw magnitude only for unedited legacy articles',()=>{
   const article = {event:{magnitude:null},raw_text:'có độ lớn M = 3,7'};
   assert.equal(tableRows([article])[0][10],3.7);
