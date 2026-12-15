@@ -48,7 +48,8 @@ jobs:
               page.on('pageerror', lambda error: errors.append(str(error)))
               assert page.goto(base, wait_until='domcontentloaded').ok
               expect(page.locator('a[href="research/map/"]')).to_be_visible()
-              assert page.goto(base + 'research/map/', wait_until='domcontentloaded', timeout=60000).ok
+              page.locator('a[href="research/map/"]').click(timeout=30000)
+              expect(page).to_have_url(base + 'research/map/', timeout=60000)
               expect(page.locator('#status')).to_contain_text(f'{len(rows)}/{len(rows)}', timeout=60000)
               expect(page.locator('#error')).to_have_text('')
               expect(page.locator('#map canvas').first).to_be_visible(timeout=30000)
