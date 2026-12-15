@@ -3,3 +3,32 @@
 #spatial-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;background:white}#spatial-controls label{display:flex;flex-direction:row;align-items:center;gap:5px}#spatial-controls input{width:70px}#spatial{flex:1;overflow:auto;padding:14px;background:#f3f6f8}.regional-scroll{overflow:auto;max-height:40vh}#regional{border-collapse:collapse;width:100%;background:white}#regional th,#regional td{padding:7px;border-bottom:1px solid #dce4e9;text-align:left}#magnitude-depth svg{width:100%;max-width:750px;background:white}#magnitude-depth circle{cursor:pointer}#magnitude-depth circle:focus{stroke:black;stroke-width:2}
 #st-controls{padding:8px;background:#fff;color:#173447;border-bottom:1px solid #ccd7df}.st-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.st-bar input[type=number]{width:65px}.st-tables{max-height:240px;overflow:auto}.st-tables table{width:100%;border-collapse:collapse;margin-bottom:12px}.st-tables th,.st-tables td{padding:4px;border-bottom:1px solid #ddd;text-align:left}#st-controls[hidden]{display:none}
 #seismic{flex:1;min-height:0;overflow:auto;padding:16px;background:white}#seismic[hidden]{display:none}#seismic svg{width:100%;height:auto}#seismic input[type=number]{width:85px}#seis-table{border-collapse:collapse;width:100%}#seis-table td,#seis-table th{padding:6px;border-bottom:1px solid #ddd;text-align:left}
+
+#region{margin-top:12px;padding:10px;background:#f4f9fb;border:1px solid #c2d7df;border-radius:9px}
+#region summary{cursor:pointer;font-weight:650;color:#16445a;padding:4px}
+#rg-count{font-size:12px;color:#087462;float:right}
+#rg-name,#rg-saved,#rg-text{width:100%;margin:6px 0}
+#rg-text{min-height:105px;padding:8px}
+#rg-table{max-height:220px;overflow:auto}
+.rg-row{display:grid;grid-template-columns:22px 1fr 1fr repeat(3,22px);align-items:center;gap:2px;padding:2px 0;font-size:12px}
+.rg-row input,.rg-row button{padding:6px 2px}
+.rg-row input{appearance:textfield}
+.rg-row input::-webkit-inner-spin-button{appearance:none}
+.rg-tools{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}
+.rg-tools button,#rg-read{padding:7px;font-size:12px}
+#rg-apply,#region.drawing #rg-draw{background:#126657;color:white}
+.rg-check{display:flex;flex-direction:row;align-items:center;margin-top:9px}
+#rg-message{color:#954221;font-size:12px}
+#rg-info{font-weight:600;color:#11566b;font-size:13px;overflow-wrap:anywhere}
+#region small{display:block;color:#476170;margin:6px 0}
+#region details{font-size:13px;margin-top:10px}
+.rg-report{display:grid;grid-template-columns:minmax(270px,1fr) 1.8fr;gap:15px;align-items:start;padding:12px;background:#f1f7fa;border-radius:9px;margin-bottom:16px}
+.rg-report h3{margin:4px 0;overflow-wrap:anywhere}
+.rg-report p,.rg-report figcaption{color:#496479;font-size:13px;line-height:1.5}
+.rg-report figure{margin:0;text-align:center}
+.rg-report canvas{width:100%;height:auto}
+.rg-report dl{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;font-size:12px;color:#476170}
+.rg-report dd{margin:0;text-align:right;overflow-wrap:anywhere;font-weight:600}
+.rg-coords{max-height:280px;overflow:auto}
+.geo-preview .rg-report .rg-coords table,.geo-preview:has(.geo-source-option input:checked) .rg-report .rg-coords table{min-width:0;table-layout:auto;font:13px system-ui}
+@media(max-width:760px){.rg-report{grid-template-columns:1fr}.rg-report>div{min-width:0}}

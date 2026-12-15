@@ -1,3 +1,4 @@
+import {regionReport} from './region-report.mjs';
 import {safeUrl} from './model.mjs';
 
 const labels = ['Năm','Tháng','Ngày','Giờ','Phút','Giây','Vĩ độ','Kinh độ','Độ sâu'];
@@ -63,7 +64,7 @@ async function loadExcel() {
   });
 }
 
-async function download(rows, includeSource) {
+async function download(rows, includeSource, addRegion) {
   await loadExcel();
   const book = new window.ExcelJS.Workbook();
   const sheet = book.addWorksheet(title, {views:[{state:'frozen',ySplit:5}],
@@ -96,6 +97,7 @@ async function download(rows, includeSource) {
       if (i>=3) cell.border = {top:edge,bottom:edge,left:edge,right:edge};
     }
   });
+  if(addRegion) await addRegion(book);
   const url = URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()],
     {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
   const link = document.createElement('a');
@@ -105,7 +107,7 @@ async function download(rows, includeSource) {
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 
-export function preview(records, isEdited) {
+export function preview(records, isEdited, region) {
   if (!records.length) return;
   const rows = tableRows(records, isEdited, true);
   const dialog = document.createElement('dialog');
@@ -149,6 +151,7 @@ export function preview(records, isEdited) {
       cell.append(link);
     });
   };
+  const addRegion=region && regionReport(dialog.querySelector('.geo-scroll'),region,records);
   const button = dialog.querySelector('.geo-excel');
   button.onclick = async ()=>{
     const error = dialog.querySelector('[role=alert]');
@@ -156,7 +159,7 @@ export function preview(records, isEdited) {
     button.disabled = true;
     option.disabled = true;
     button.textContent = 'Đang tạo Excel…';
-    try { await download(rows,option.checked); }
+    try { await download(rows,option.checked,addRegion); }
     catch { error.textContent = 'Không tạo được file Excel. Kiểm tra kết nối mạng rồi thử lại.'; }
     finally { option.disabled = button.disabled = false; button.textContent = 'Xuất Excel (.xlsx)'; }
   };
