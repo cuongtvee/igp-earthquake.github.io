@@ -1,0 +1,95 @@
+name: GEO browser acceptance
+on:
+  pull_request:
+    paths: ['research/**', 'data/**', '.github/workflows/**']
+  push:
+    branches: ['dev/geo-v1']
+    paths: ['research/**', 'data/**', '.github/workflows/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python research/normalize.py
+      - run: python research/validate.py
+      - run: python research/build_site.py
+      - run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+      - name: Smoke test built website
+        run: |
+          python -m http.server 8000 --bind 127.0.0.1 --directory _geo_site > /tmp/geo-http.log 2>&1 &
+          python - <<'PY'
+          import json, re, time, urllib.request
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright, expect
+          base = 'http://127.0.0.1:8000/'
+          for attempt in range(30):
+              try:
+                  urllib.request.urlopen(base, timeout=1).close()
+                  break
+              except OSError:
+                  time.sleep(1)
+          else:
+              raise RuntimeError('Static server did not start')
+          rows = json.loads(Path('_geo_site/research/data/events.json').read_text())
+          assert rows, 'No data'
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page(viewport={'width': 1440, 'height': 1000})
+              errors = []
+              page.on('pageerror', lambda error: errors.append(str(error)))
+              assert page.goto(base, wait_until='domcontentloaded').ok
+              expect(page.locator('a[href="research/map/"]')).to_be_visible()
+              assert page.goto(base + 'research/map/', wait_until='domcontentloaded', timeout=60000).ok
+              expect(page.locator('#status')).to_contain_text(f'{len(rows)}/{len(rows)}', timeout=60000)
+              expect(page.locator('#error')).to_have_text('')
+              expect(page.locator('#map canvas').first).to_be_visible(timeout=30000)
+              expect(page.locator('#fit')).to_be_enabled()
+              expect(page.locator('#catalog-meta')).to_contain_text('Build:')
+              expect(page.locator('#events .event').first).to_be_visible()
+              page.locator('#events .event').first.click()
+              expect(page.locator('#detail')).to_be_visible()
+              expect(page.locator('#detailBody')).to_contain_text('ID:')
+              page.locator('#close').click()
+              page.locator('input[name=query]').fill('zzzz_geo_no_match_zzzz')
+              expect(page.locator('#status')).to_contain_text(f'0/{len(rows)}')
+              page.locator('button[type=reset]').click()
+              expect(page.locator('#status')).to_contain_text(f'{len(rows)}/{len(rows)}')
+              page.locator('#toggle-temporal').click()
+              expect(page.locator('#temporal')).to_be_visible()
+              expect(page.locator('#frequency svg')).to_be_visible()
+              page.locator('#toggle-temporal').click()
+              page.locator('#toggle-spatial').click()
+              expect(page.locator('#spatial-controls')).to_be_visible()
+              page.locator('#spatial-mode').select_option('grid')
+              page.locator('#spatial-run').click()
+              page.locator('#spatial-stats').click()
+              expect(page.locator('#regional')).to_be_visible()
+              page.locator('#toggle-spatial').click()
+              page.locator('#toggle-st').click()
+              expect(page.locator('#st-controls')).to_be_visible()
+              page.locator('#toggle-st').click()
+              page.locator('#toggle-seismic').click()
+              expect(page.locator('#seismic')).to_be_visible()
+              expect(page.locator('#seis-summary')).to_contain_text(f'N={len(rows)}')
+              expect(page.locator('#seis-export')).to_be_enabled()
+              page.screenshot(path='/tmp/geo-browser.png', full_page=True)
+              assert not errors, errors
+              browser.close()
+              print(f'Browser smoke PASS: {len(rows)} records; map, filters, details, analytics, metadata')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: geo-browser-evidence
+          path: |
+            /tmp/geo-browser.png
+            /tmp/geo-http.log
