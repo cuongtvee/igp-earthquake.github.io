@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="vi">
 <head>
+  <link rel="stylesheet" href="research/map/catalog-table.css">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>IGP/VAST Earthquake Dashboard v2</title>
@@ -325,15 +326,16 @@
 <div id="app" class="app" v-cloak>
   <section class="hero">
     <h1>IGP/VAST Earthquake Dashboard</h1>
+    <div id="geo-updated" role="status">Đang tải thời gian cập nhật…</div>
     <p>
-      Tự load <b>data/articles.jsonl</b>, hiển thị dashboard, ảnh gốc từ <b>igp-vast.vn</b>,
-      hỗ trợ edit trong browser, export report HTML có filter/sort/search, và export XLSX/CSV theo 8 trường yêu cầu.
+      Danh mục đã chuẩn hóa dùng chung với bản đồ nghiên cứu.
+      Xem ảnh và nội dung bản tin gốc trong phần chi tiết.
     </p>
   </section>
 
   <section class="card">
     <div class="toolbar">
-      <button class="btn btn-primary" @click="autoLoadData">🔄 Load data/articles.jsonl</button>
+      <button class="btn btn-primary" @click="autoLoadData">Tải lại danh mục</button>
 
       <label class="btn" for="filePicker">📂 Chọn articles.jsonl</label>
       <input id="filePicker" class="file-input" type="file" accept=".jsonl,.json,.txt" @change="handleFile" />
@@ -351,7 +353,7 @@
         ⬇️ Export XLSX/CSV
       </button>
 
-      <button class="btn btn-purple" :disabled="!articles.length" @click="downloadUpdatedJson">
+      <button class="btn btn-purple" :disabled="!sourceArticles.length" @click="downloadUpdatedJson">
         💾 Download updated JSONL
       </button>
 
@@ -362,18 +364,30 @@
       <button class="btn" :disabled="!articles.length" @click="window.print()">🖨️ Print</button>
 
       <span class="chip chip-muted" v-if="autoLoadStatus==='loading'">Đang load...</span>
-      <span class="chip chip-ok" v-if="autoLoadStatus==='loaded'">Đã load data/articles.jsonl</span>
+      <span class="chip chip-ok" v-if="autoLoadStatus==='loaded'">{{ localFile ? 'Tệp riêng · ' + localFile : 'Danh mục chung · events.json' }}</span>
       <span class="chip chip-warn" v-if="autoLoadStatus==='failed'">Auto load chưa thành công</span>
-      <span class="chip chip-danger" v-if="Object.keys(edits).length">Có {{ Object.keys(edits).length }} bản edit local</span>
+      <label class="chip chip-warn" v-if="Object.keys(edits).length">
+        <input type="checkbox" v-model="useEdits"> Áp dụng bản sửa trên máy ({{ Object.keys(edits).length }})
+      </label>
     </div>
 
     <div v-if="!articles.length" class="notice">
-      <b>GitHub Pages:</b> đặt <code>index.html</code> cùng cấp với <code>data/articles.jsonl</code>.
-      Nếu test local bị chặn fetch, chạy <code>python -m http.server 8080</code> rồi mở <code>http://localhost:8080/</code>.
+      Chưa có dữ liệu. Bạn có thể tải lại danh mục hoặc chọn tệp trên máy.
     </div>
 
     <div v-if="error" class="notice warning">{{ error }}</div>
 
+    <div v-if="articles.length" class="event-filters">
+      <label>Từ ngày<input type="date" name="from" v-model="filters.from"></label>
+      <label>Đến ngày<input type="date" name="to" v-model="filters.to"></label>
+      <label>M tối thiểu<input type="number" name="minM" step="0.1" v-model="filters.minM"></label>
+      <label>M tối đa<input type="number" name="maxM" step="0.1" v-model="filters.maxM"></label>
+      <label>Độ sâu từ (km)<input type="number" name="minD" min="0" step="0.1" v-model="filters.minD"></label>
+      <label>Độ sâu đến (km)<input type="number" name="maxD" min="0" step="0.1" v-model="filters.maxD"></label>
+      <label>Khu vực<input name="query" v-model="filters.query" placeholder="Măng Đen…"></label>
+      <button class="btn" @click="resetFilters">Đặt lại</button>
+    </div>
+    <p v-if="filterError" role="alert">{{ filterError }}</p>
     <div v-if="articles.length" class="filters">
       <input v-model="filters.search" placeholder="Tìm tiêu đề, địa điểm, nội dung..." />
       <select v-model="filters.year">
@@ -404,16 +418,17 @@
     </div>
   </section>
 
+  <button v-if="articles.length" class="geo-preview-button" :disabled="!filteredArticles.length" @click="previewFiltered">Xem trước bảng · Xuất Excel ({{ filteredArticles.length }})</button>
   <section v-if="articles.length" class="grid grid-4">
     <div class="card">
-      <div class="stat-title">Tổng số bài</div>
+      <div class="stat-title">{{ localFile ? 'Số bản ghi' : 'Số sự kiện' }}</div>
       <div class="stat-value">{{ filteredArticles.length }}</div>
-      <div class="stat-sub">Sau lọc / {{ articles.length }} bài gốc</div>
+      <div class="stat-sub">Sau lọc / {{ articles.length }} tổng cộng</div>
     </div>
     <div class="card">
       <div class="stat-title">Khoảng thời gian</div>
       <div class="stat-value" style="font-size:20px">{{ dateRange }}</div>
-      <div class="stat-sub">Theo ngày sự kiện hoặc ngày bài viết</div>
+      <div class="stat-sub">Theo giờ Hà Nội · Không tính sự kiện thiếu ngày</div>
     </div>
     <div class="card">
       <div class="stat-title">Magnitude lớn nhất</div>
@@ -451,7 +466,7 @@
           </tr>
         </thead>
         <tbody>
-          <tr v-for="a in pagedArticles" :key="a.item_id || a.article_url">
+          <tr v-for="a in pagedArticles" :key="a.event_id || a.item_id || a.article_url">
             <td><b>{{ bestDateTime(a).date || '-' }}</b></td>
             <td>{{ bestDateTime(a).time || '-' }}</td>
             <td style="max-width:280px">
@@ -595,14 +610,17 @@
 
       <div class="notice">
         Do giới hạn bảo mật của browser/GitHub Pages, trang tĩnh không thể ghi trực tiếp ngược vào file
-        <code>data/articles.jsonl</code> trên server. Sau khi edit, bấm <b>Download updated JSONL</b> rồi commit file mới lên GitHub.
+        <code>data/articles.jsonl</code> trên server. Bản sửa chỉ áp dụng trên máy này. Bạn có thể tải JSONL để đối soát.
         Các edit cũng được lưu tạm trong localStorage của browser.
       </div>
     </div>
   </div>
 </div>
 
-<script>
+<script type="module">
+import {dashboardRows} from './research/map/dashboard.mjs';
+import {filterRows, validateFilters} from './research/map/model.mjs';
+import {preview, showUpdated} from './research/map/catalog-table.mjs';
 const { createApp } = Vue;
 const EDITS_KEY = "igp-earthquake-edits-v2";
 
@@ -613,9 +631,13 @@ createApp({
       articles: [],
       selected: null,
       error: "",
-      dataUrl: "data/articles.jsonl",
+      dataUrl: "research/data/events.json",
+      sourceArticles: [],
+      localFile: "",
+      useEdits: false,
       autoLoadStatus: "idle",
       filters: {
+        from: "", to: "", minM: "", maxM: "", minD: "", maxD: "", query: "",
         search: "",
         year: "",
         locality: "",
@@ -641,8 +663,11 @@ createApp({
 
   computed: {
     normalizedArticles() {
-      return this.articles.map(a => this.normalizeArticle(a));
+      if (!this.useEdits) return this.articles;
+      return this.articles.map(a => this.isEdited(a) ? this.mergeArticleEdit(a,this.edits[this.articleKey(a)]) : a);
     },
+
+    filterError() { return validateFilters(this.filters); },
 
     years() {
       const set = new Set();
@@ -674,7 +699,8 @@ createApp({
     filteredArticles() {
       const q = this.filters.search.trim().toLowerCase();
 
-      let rows = this.normalizedArticles.filter(a => {
+      if (this.filterError) return [];
+      let rows = filterRows(this.normalizedArticles, this.filters, a=>a.event).filter(a => {
         if (q) {
           const haystack = [
             a.title,
@@ -758,6 +784,7 @@ createApp({
   },
 
   watch: {
+    useEdits() { this.selected = null; this.page = 1; },
     filters: {
       deep: true,
       handler() { this.page = 1; }
@@ -766,30 +793,47 @@ createApp({
   },
 
   methods: {
+    resetFilters() {
+      for (const key of Object.keys(this.filters)) this.filters[key] = "";
+    },
+    previewFiltered() {
+      preview(this.filteredArticles, a=>this.isEdited(a));
+    },
     async autoLoadData() {
       this.error = "";
       this.autoLoadStatus = "loading";
+      const updated = document.getElementById('geo-updated');
+      fetch('research/data/catalog-metadata.json', {cache:'no-cache'}).then(r=>r.json())
+        .then(m=>showUpdated(updated,m.last_data_update_utc))
+        .catch(()=>{ updated.textContent = 'Chưa có thời gian cập nhật danh mục.'; });
 
       try {
         const response = await fetch(this.dataUrl, { cache: "no-store" });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
-        const text = await response.text();
-        const rows = this.parseJsonl(text);
-        this.articles = rows.map(a => this.normalizeArticle(a));
-        this.applyEditsToArticles();
+        const rows = await response.json();
+        if (!Array.isArray(rows) || !rows.length) throw Error('Danh mục trống');
+        let sources = [];
+        try {
+          const raw = await fetch('data/articles.jsonl', {cache:'no-cache'});
+          if (!raw.ok) throw Error(raw.status);
+          sources = this.parseJsonl(await raw.text());
+        } catch {
+          this.error = 'Không tải được ảnh và nội dung gốc. Danh mục sự kiện vẫn dùng được.';
+        }
+        this.sourceArticles = sources;
+        this.articles = dashboardRows(rows,sources);
+        this.localFile = "";
+        this.useEdits = false;
 
         this.selected = null;
         this.page = 1;
         this.autoLoadStatus = "loaded";
 
-        if (!this.articles.length) {
-          this.error = "Đã load data/articles.jsonl nhưng không có bài viết.";
-        }
       } catch (err) {
         console.warn(err);
         this.autoLoadStatus = "failed";
-        this.error = "Không tự load được data/articles.jsonl. Nếu test local, hãy chạy: python -m http.server 8080";
+        this.error = "Không tải được research/data/events.json. Vui lòng thử lại.";
       }
     },
 
@@ -804,8 +848,10 @@ createApp({
           ? this.parseJsonArray(text)
           : this.parseJsonl(text);
 
+        this.sourceArticles = rows;
         this.articles = rows.map(a => this.normalizeArticle(a));
-        this.applyEditsToArticles();
+        this.localFile = file.name;
+        this.useEdits = false;
 
         this.selected = null;
         this.page = 1;
@@ -873,13 +919,13 @@ createApp({
 
     yearOf(a) {
       const dt = this.bestDateTime(a);
-      const m = String(dt.date || a.published_date || "").match(/^(\d{4})/);
+      const m = String(dt.date || "").match(/^(\d{4})/);
       return m ? m[1] : "";
     },
 
     bestDateTime(a) {
       const event = a.event || {};
-      const raw = event.event_time_hanoi || event.event_time_gmt || a.published_date || "";
+      const raw = event.event_time_hanoi || event.event_time_gmt || "";
 
       const isoMatch = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/);
       if (isoMatch) {
@@ -905,7 +951,7 @@ createApp({
         };
       }
 
-      return { date: a.published_date || "", time: "" };
+      return { date: "", time: "" };
     },
 
     composeHanoiTime(dateText, timeText) {
@@ -996,17 +1042,20 @@ createApp({
       const av = this.getSortValue(a, this.sortKey);
       const bv = this.getSortValue(b, this.sortKey);
 
-      let result = 0;
-      if (av === null || av === undefined || av === "") result = 1;
-      else if (bv === null || bv === undefined || bv === "") result = -1;
-      else if (typeof av === "number" && typeof bv === "number") result = av - bv;
-      else result = String(av).localeCompare(String(bv), "vi");
+      const missingA = av == null || av === "";
+      const missingB = bv == null || bv === "";
+      if (missingA || missingB) return Number(missingA) - Number(missingB);
+      const result = typeof av === "number" && typeof bv === "number"
+        ? av - bv : String(av).localeCompare(String(bv), "vi");
 
       return this.sortDir === "asc" ? result : -result;
     },
 
     getSortValue(a, key) {
-      if (key === "date") return this.bestDateTime(a).date;
+      if (key === "date") {
+        const {date,time} = this.bestDateTime(a);
+        return date ? date + ' ' + time : '';
+      }
       if (key === "time") return this.bestDateTime(a).time;
       if (key === "magnitude") return a.event?.magnitude;
       if (key === "depth_km") return a.event?.depth_km;
@@ -1301,7 +1350,8 @@ applyFilters();
     },
 
     downloadUpdatedJson() {
-      const lines = this.normalizedArticles.map(a => JSON.stringify(a));
+      const lines = this.sourceArticles.map(a => JSON.stringify(this.isEdited(a)
+        ? this.mergeArticleEdit(a,this.edits[this.articleKey(a)]) : a));
       this.downloadBlob(lines.join("\n") + "\n", "articles.updated.jsonl", "application/jsonl;charset=utf-8");
     },
 
@@ -1343,16 +1393,7 @@ applyFilters();
     },
 
     isEdited(a) {
-      return !!this.edits[this.articleKey(a)];
-    },
-
-    applyEditsToArticles() {
-      this.articles = this.articles.map(a => {
-        const key = this.articleKey(a);
-        const edit = this.edits[key];
-        if (!edit) return a;
-        return this.mergeArticleEdit(a, edit);
-      });
+      return this.useEdits && Object.hasOwn(this.edits,this.articleKey(a));
     },
 
     mergeArticleEdit(article, edit) {
@@ -1416,10 +1457,7 @@ applyFilters();
       this.edits[key] = edit;
       this.saveEdits();
 
-      const idx = this.articles.findIndex(a => this.articleKey(a) === key);
-      if (idx >= 0) {
-        this.articles[idx] = this.mergeArticleEdit(this.articles[idx], edit);
-      }
+      this.useEdits = true;
 
       if (this.selected && this.articleKey(this.selected) === key) {
         this.selected = this.mergeArticleEdit(this.selected, edit);

@@ -1,10 +1,10 @@
 name: GEO browser acceptance
 on:
   pull_request:
-    paths: ['research/**', 'data/**', '.github/workflows/**']
+    paths: ['index.html', 'research/**', 'data/**', '.github/workflows/**']
   push:
-    branches: ['dev/geo-v1', 'dev/geo-10']
-    paths: ['research/**', 'data/**', '.github/workflows/**']
+    branches: ['main', 'dev/geo-v1', 'dev/geo-10']
+    paths: ['index.html', 'research/**', 'data/**', '.github/workflows/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -48,11 +48,20 @@ jobs:
               page.on('pageerror', lambda error: errors.append(str(error)))
               try:
                   assert page.goto(base, wait_until='domcontentloaded').ok
+                  def preview_rows():
+                      page.locator('.geo-preview-button').click(timeout=60000)
+                      table = page.locator('.geo-preview tbody tr')
+                      expect(table).to_have_count(len(rows))
+                      values = table.evaluate_all("rs => rs.map(r => Array.from(r.cells, c => c.textContent))")
+                      page.locator('.geo-close').click()
+                      return values
+                  dashboard = preview_rows()
                   expect(page.locator('a[href="research/map/"]')).to_be_visible()
                   page.locator('a[href="research/map/"]').click(timeout=30000)
                   expect(page).to_have_url(base + 'research/map/', timeout=60000)
                   expect(page.locator('#status')).to_contain_text(f'{len(rows)}/{len(rows)}', timeout=60000)
                   expect(page.locator('#error')).to_have_text('')
+                  assert preview_rows() == dashboard, 'Dashboard and map export rows differ'
                   metadata = json.loads(Path('_geo_site/research/data/catalog-metadata.json').read_text())
                   expected = {
                       'not_checked': 'Chưa ghi nhận lần kiểm tra thành công',
