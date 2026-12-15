@@ -4,7 +4,7 @@ export const VERSION='GEO-07.1';
 const mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
 const median=a=>{const s=[...a].sort((x,y)=>x-y);return s.length?(s[(s.length-1)>>1]+s[s.length>>1])/2:null;};
 function checkWidth(w){if(![0.1,0.2,0.5,1].includes(w))throw Error('Unsupported magnitude bin width');}
-const idx=(m,w)=>Math.floor(m/w+0.5+1e-9);
+export const idx=(m,w)=>Math.floor(m/w+0.5+1e-9);
 const center=(i,w)=>Number((i*w).toFixed(6));
 export function frequency(rows,w=.1){checkWidth(w);const m=new Map();let excluded=0;for(const r of rows){if(!Number.isFinite(r.magnitude)||Math.abs(r.magnitude)>20){excluded++;continue;}const k=idx(r.magnitude,w);m.set(k,(m.get(k)||0)+1);}const keys=[...m.keys()].sort((a,b)=>a-b),bins=[];let n=0;for(let k=keys.at(-1);k>=keys[0];k--){const count=m.get(k)||0;n+=count;bins.push({m:center(k,w),count,cumulative:n,logN:Math.log10(n)});}return {bins:bins.reverse(),n,excluded};}
 export function maxc(rows,w=.1){const {bins}=frequency(rows,w);return bins.reduce((best,x)=>!best||x.count>=best.count?x:best,null)?.m??null;}

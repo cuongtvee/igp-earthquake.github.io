@@ -8,7 +8,7 @@ const colors=['#168879','#d69a16','#df6c2e','#b92d35','#718096'];
 const legend=['M < 3','3 ≤ M < 4','4 ≤ M < 5','M ≥ 5','Thiếu M'];
 
 // A separate OpenLayers viewport keeps the report independent of screen zoom and pan.
-async function background(extent,width,height,resolution) {
+export async function background(extent,width,height,resolution) {
   const target=document.createElement('div');
   target.style.cssText='position:fixed;left:-10000px;top:0;width:'+width+'px;height:'+height+'px';
   document.body.append(target);

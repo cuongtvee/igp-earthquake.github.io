@@ -1,3 +1,4 @@
+import {reportPicker} from './reports.mjs';
 import {regionReport} from './region-report.mjs';
 import {safeUrl} from './model.mjs';
 
@@ -31,13 +32,13 @@ function magnitude(record, edited) {
   return parsed >= -2 && parsed <= 10 ? parsed : null;
 }
 
-export function tableRows(records, isEdited = ()=>false, includeSource = false, compact = false) {
+export function tableRows(records, isEdited = ()=>false, includeSource = false, compact = false, ordered) {
   return records.map(record => {
     const e = record.event ?? record;
     const parts = localParts(e);
     const values = [...Array.from({length:6}, (_,i)=>numeric(parts[i])),
       ...[e.latitude,e.longitude,e.depth_km].map(numeric),magnitude(record,isEdited(record))];
-    return {values, url:safeUrl(record.article_url), type:record.type || 'M'};
+    return {record,values, url:safeUrl(record.article_url), type:record.type || 'M'};
   }).sort(({values:a,url:urlA},{values:b,url:urlB})=>{
     for (let i=0;i<a.length;i++) {
       if (a[i] === b[i]) continue;
@@ -46,7 +47,8 @@ export function tableRows(records, isEdited = ()=>false, includeSource = false, 
       return compact && i<6 ? b[i]-a[i] : a[i]-b[i];
     }
     return (urlA ?? '').localeCompare(urlB ?? '');
-  }).map(({values,url,type},i)=>{
+  }).map(({record,values,url,type},i)=>{
+    ordered?.push(record);
     let cells=values;
     if (compact) {
       const [y,m,d,h,min,sec,...measurements]=values;
@@ -67,7 +69,7 @@ export function showUpdated(target, stamp) {
     'Chưa ghi nhận');
 }
 
-async function loadExcel() {
+export async function loadExcel() {
   if (window.ExcelJS) return;
   await new Promise((resolve,reject)=>{
     const tag = document.createElement('script');
@@ -80,9 +82,7 @@ async function loadExcel() {
   });
 }
 
-async function download(rows, includeSource, addRegion, compact) {
-  await loadExcel();
-  const book = new window.ExcelJS.Workbook();
+function catalogSheet(book,rows,includeSource,compact) {
   const sheet = book.addWorksheet(title, {views:[{state:'frozen',ySplit:compact?1:5}],
     pageSetup:{paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:compact?'1:1':'3:5'}});
   const widths = compact ? [8,16,18,14,15,15,12,10] : [7,9,9,9,8,8,13,13,14,12,9];
@@ -119,7 +119,14 @@ async function download(rows, includeSource, addRegion, compact) {
       if (compact || i>=3) cell.border = {top:edge,bottom:edge,left:edge,right:edge};
     }
   });
-  if(addRegion) await addRegion(book);
+}
+async function download(rows,includeSource,addRegion,compact,picker,button){
+  await loadExcel();
+  const book=new window.ExcelJS.Workbook();
+  const addCatalog=()=>catalogSheet(book,rows,includeSource,compact);
+  if(picker)await picker(book,addCatalog,addRegion,text=>button.textContent=text);
+  else addCatalog();
+  button.textContent='Đang đóng gói…';
   const url = URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()],
     {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
   const link = document.createElement('a');
@@ -129,7 +136,7 @@ async function download(rows, includeSource, addRegion, compact) {
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 
-export function preview(records, isEdited, region) {
+export function preview(records, isEdited, region, context) {
   if (!records.length) return;
   let rows;
   const dialog = document.createElement('dialog');
@@ -152,7 +159,8 @@ export function preview(records, isEdited, region) {
   const format=dialog.querySelector('.geo-format');
   function render(){
     const compact = format.value==='compact';
-    rows=tableRows(records,isEdited,true,compact);
+    const ordered=[];
+    rows=tableRows(records,isEdited,true,compact,ordered);
     head.innerHTML=compact?'<tr>'+columns.map(c=>'<th>'+c+'</th>').join('')+'</tr>':splitHead;
     if (option.checked) {
       const heading=document.createElement('th');
@@ -164,6 +172,14 @@ export function preview(records, isEdited, region) {
     for (const values of rows) {
       const tr=body.insertRow();
       for (const v of values.slice(0,-1)) tr.insertCell().textContent=v??'';
+      if(context?.inspect){
+        const r=ordered[values[0]-1];
+        tr.dataset.event=r.event_id;
+        const cell=tr.cells[0];
+        cell.tabIndex=0;cell.setAttribute('role','button');cell.setAttribute('aria-label','Xem sự kiện '+r.event_id);
+        tr.onclick=e=>{if(!e.target.closest('a'))context.inspect(r);};
+        cell.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();context.inspect(r);}};
+      }
       if (!option.checked) continue;
       const cell=tr.insertCell();
       const url=values.at(-1);
@@ -181,14 +197,15 @@ export function preview(records, isEdited, region) {
   render();
   const addRegion=region && regionReport(dialog.querySelector('.geo-scroll'),region,records);
   const button = dialog.querySelector('.geo-excel');
+  const picker=context&&reportPicker(dialog,records,region,context);
   button.onclick = async ()=>{
     const error = dialog.querySelector('[role=alert]');
     error.textContent = '';
     button.disabled = true;
     format.disabled = option.disabled = true;
     button.textContent = 'Đang tạo Excel…';
-    try { await download(rows,option.checked,addRegion,format.value==='compact'); }
-    catch { error.textContent = 'Không tạo được file Excel. Kiểm tra kết nối mạng rồi thử lại.'; }
+    try { await download(rows,option.checked,addRegion,format.value==='compact',picker,button); }
+    catch(e) { error.textContent = e.message || 'Không tạo được file Excel. Kiểm tra kết nối mạng rồi thử lại.'; }
     finally { format.disabled = option.disabled = button.disabled = false; button.textContent = 'Xuất Excel (.xlsx)'; }
   };
   dialog.querySelector('.geo-close').onclick = ()=>dialog.close();
