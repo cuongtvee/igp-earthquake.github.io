@@ -4,6 +4,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin, urlparse, parse_qs
 from urllib.request import Request, urlopen
+from urllib.error import URLError
 from urllib.robotparser import RobotFileParser
 from datetime import datetime, timezone, timedelta
 from normalize import normalize
@@ -133,7 +134,17 @@ def article(html,url,item):
 
 def fetch(url,robots):
     if not robots.can_fetch(AGENT,url):raise RuntimeError('robots.txt disallows '+url)
-    time.sleep(max(2,robots.crawl_delay(AGENT) or 0))
+    for attempt in range(3):
+        time.sleep(max(2,robots.crawl_delay(AGENT) or 0) * 2**attempt)
+        try:
+            return read_page(url)
+        except (TimeoutError, URLError) as exc:
+            if attempt == 2 or not isinstance(getattr(exc, 'reason', exc), TimeoutError):
+                raise
+            print(f'Timeout fetching {url}, retry {attempt+1}/2', flush=True)
+
+
+def read_page(url):
     with urlopen(Request(url,headers={'User-Agent':AGENT}),timeout=30) as r:
         if (urlparse(r.geturl()).scheme,urlparse(r.geturl()).netloc)!=(urlparse(url).scheme,'igp-vast.vn'):raise RuntimeError('unexpected source origin redirect')
         data=r.read(4_000_001)

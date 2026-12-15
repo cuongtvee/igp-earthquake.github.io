@@ -127,6 +127,27 @@ class RobustCrawlerTest(unittest.TestCase):
     with self.assertRaisesRegex(RuntimeError,'forward source pagination'):crawl(p,pages=3)
    self.assertEqual(p.read_bytes(),original)
 
+class TimeoutTest(unittest.TestCase):
+    @patch('crawl.time.sleep')
+    def test_timeout_recovery_and_limits(self, sleep):
+        from crawl import fetch, URLError, BASE
+        from unittest.mock import Mock, call
+        robots = Mock()
+        robots.crawl_delay.return_value = 3
+        timeout = URLError(TimeoutError('timed out'))
+        with patch('crawl.read_page', side_effect=[timeout, TimeoutError(), 'ok']):
+            self.assertEqual(fetch(BASE, robots), 'ok')
+            self.assertEqual(sleep.call_args_list, [call(3), call(6), call(12)])
+        with patch('crawl.read_page', side_effect=timeout) as read:
+            with self.assertRaises(URLError):
+                fetch(BASE, robots)
+            self.assertEqual(read.call_count, 3)
+        with patch('crawl.read_page', side_effect=URLError('denied')) as read:
+            with self.assertRaises(URLError):
+                fetch(BASE, robots)
+            read.assert_called_once()
+
+
 class EnglishBulletinTest(unittest.TestCase):
     # Reduced from IGP 5225, quarantined in run 49501394221.
     body = ('An earthquake occurred at 19:42:36 local time (GMT+7) on October 13, 2026, '
