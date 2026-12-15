@@ -1,0 +1,11 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {localDay,aggregate} from './temporal.mjs';
+const r=(t,m=2,d=8)=>({event_time_utc:t,magnitude:m,depth_km:d});
+test('Vietnam midnight boundary',()=>assert.equal(localDay(r('2026-05-10T17:00:00Z')),'2026-05-11'));
+test('reject missing timezone',()=>assert.equal(localDay(r('2026-05-10T17:00:00')),null));
+test('daily zero fill and cumulative',()=>assert.deepEqual(aggregate([r('2024-02-28T00:00:00Z'),r('2024-03-01T00:00:00Z')],'day').bins,[{key:'2024-02-28',count:1,cumulative:1},{key:'2024-02-29',count:0,cumulative:1},{key:'2024-03-01',count:1,cumulative:2}]));
+test('month crossing year',()=>assert.equal(aggregate([r('2025-12-01T00:00:00Z'),r('2026-02-01T00:00:00Z')]).bins[1].key,'2026-01'));
+test('year aggregation',()=>assert.equal(aggregate([r('2025-12-01T00:00:00Z'),r('2025-01-01T00:00:00Z')],'year').bins[0].count,2));
+test('missing fields excluded independently',()=>{const a=aggregate([r(null),r('2026-01-01T00:00:00Z',null,0)]);assert.equal(a.undated,1);assert.equal(a.magnitude.length,0);assert.equal(a.depth[0].value,0);});
+test('explicit empty observation interval',()=>assert.equal(aggregate([],'month','2026-01-01','2026-03-01').bins.length,3));
+test('inclusive bounds',()=>assert.equal(aggregate([r('2026-01-01T00:00:00Z'),r('2026-01-02T00:00:00Z')],'day','2026-01-02','2026-01-02').dated,1));
+test('empty input',()=>assert.deepEqual(aggregate([]).bins,[]));

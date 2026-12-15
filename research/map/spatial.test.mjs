@@ -1,0 +1,12 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {distance,grid,dbscan,regional,magnitudeDepth} from './spatial.mjs';
+const p=(id,latitude,longitude,extra={})=>({event_id:id,latitude,longitude,...extra});
+test('distance 1 degree equator',()=>assert.ok(Math.abs(distance(p('a',0,0),p('b',0,1))-111.195)<.01));
+test('antimeridian distance',()=>assert.ok(distance(p('a',0,179.9),p('b',0,-179.9))<23));
+test('grid count and missing',()=>{const c=grid([p('a',14.1,108.1),p('b',14.2,108.2),p('c',null,108)],.25);assert.equal(c.length,1);assert.equal(c[0].count,2);assert.ok(c[0].area>0);assert.equal(c[0].density,2/c[0].area);});
+test('grid area varies with latitude',()=>assert.ok(grid([p('a',60,0)],1)[0].area<grid([p('b',0,0)],1)[0].area));
+test('grid boundaries',()=>{const c=grid([p('a',90,180),p('b',-90,-180)],1);assert.equal(c.length,2);assert.equal(c[0].north,90);assert.equal(c[0].east,180);});
+test('DBSCAN groups noise and missing',()=>{const r=dbscan([p('a',14,108),p('b',14.01,108),p('c',14.02,108),p('d',20,105),p('e',null,0)],3,3);assert.equal(r.groups.length,1);assert.equal(r.groups[0].length,3);assert.equal(r.noise.length,1);});
+test('DBSCAN density reachability chain',()=>{const r=dbscan([0,.01,.02,.03].map((x,i)=>p(String(i),0,x)),1.2,3);assert.equal(r.groups[0].length,4);});
+test('DBSCAN empty and invalid',()=>{assert.deepEqual(dbscan([]),{groups:[],noise:[]});assert.throws(()=>dbscan([],0,2));});
+test('regional missing values and accent folding',()=>{const r=regional([p('a',14,108,{location_text:'Khu vực Măng Đen',magnitude:3}),p('b',null,108,{location_text:'Mang Den',depth_km:8})]);assert.equal(r.length,1);assert.equal(r[0].count,2);assert.equal(r[0].mapped,1);assert.equal(r[0].meanM,3);assert.equal(r[0].meanD,8);});
+test('magnitude depth retains zero, excludes null',()=>assert.equal(magnitudeDepth([{magnitude:0,depth_km:0},{magnitude:null,depth_km:3}]).length,1));
