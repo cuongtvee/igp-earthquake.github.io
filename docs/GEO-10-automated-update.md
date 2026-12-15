@@ -1,0 +1,16 @@
+# GEO-10 — Automated earthquake data update
+
+Baseline: main 51f2c2ea3f0b69772bb854a9faeb612a38df7949. Production Pages deploy succeeded (run 49441783803).
+
+## Phase A: live acceptance (GEO-10a–e)
+The geo10-live workflow on dev/geo-10 uses read-only credentials and a temporary candidate catalog. It does not push or deploy. It verifies the actual IGP source, preserves historical bytes, rejects new duplicate IDs/URLs, validates normalized counts and input hashes, runs the scientific gate and build, and checks a second incremental crawl is unchanged. A separate job checks the public Pages root, research route and catalog hash. Review artifacts and logs before promotion. A successful no-change crawl is evidence of access and convergence, not evidence of new article extraction.
+
+## Phase B: production activation (GEO-10f–h)
+- Integrate append-only and quality gates into production workflow before data commit.
+- Verify a manual crawl and deployment; confirm original history and published catalog match.
+- Enable repository variable GEO_ENABLE_SCHEDULE=true only after live and manual acceptance.
+- Keep cron 0 5,11,17,23 * * * (00:00,06:00,12:00,18:00 ICT); runs may be delayed by GitHub.
+- Fail closed on fetch/parse/validation/build error. Record evidence and recover by rerunning; don't overwrite a valid catalog or deploy an invalid build.
+- Treat missing source fields and historical backfill as separate scientific data-quality work.
+
+No schedule activation or production data mutation in Phase A.

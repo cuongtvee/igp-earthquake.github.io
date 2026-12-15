@@ -1,0 +1,94 @@
+name: GEO-10 live catalog verification
+on:
+  push:
+    branches: ['dev/geo-10']
+    paths: ['.github/workflows/geo10-live.yml', 'research/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: geo10-live-verification
+  cancel-in-progress: false
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Baseline and regression
+        run: |
+          python -m unittest discover -s research/tests -v
+          node --test research/map/*.test.mjs
+          python research/normalize.py
+          python research/validate.py
+          mkdir -p /tmp/geo10
+          cp data/articles.jsonl /tmp/geo10/baseline.jsonl
+          cp research/data/quality-report.json /tmp/geo10/baseline-report.json
+          cp data/articles.jsonl /tmp/geo10/candidate.jsonl
+      - name: Read-only live crawl (candidate only)
+        run: |
+          set -o pipefail
+          python research/crawl.py --input /tmp/geo10/candidate.jsonl --status /tmp/geo10/candidate-status.json --pages 30 --overlap 2 2>&1 | tee /tmp/geo10/crawl.log
+      - name: Verify append-only and identity invariants
+        run: |
+          python research/verify_update.py /tmp/geo10/baseline.jsonl /tmp/geo10/candidate.jsonl --report /tmp/geo10/append-report.json
+          cmp data/articles.jsonl /tmp/geo10/baseline.jsonl
+          cp /tmp/geo10/candidate.jsonl data/articles.jsonl
+          python research/normalize.py
+          python research/validate.py
+          node research/map/acceptance.mjs
+          python research/build_site.py
+          python research/verify_update.py /tmp/geo10/baseline.jsonl /tmp/geo10/candidate.jsonl --before-quality /tmp/geo10/baseline-report.json --after-quality research/data/quality-report.json --report /tmp/geo10/append-report.json
+          cp research/data/quality-report.json /tmp/geo10/candidate-report.json
+      - name: Recheck incremental convergence
+        run: |
+          set -o pipefail
+          cp /tmp/geo10/candidate.jsonl /tmp/geo10/recheck.jsonl
+          python research/crawl.py --input /tmp/geo10/recheck.jsonl --status /tmp/geo10/recheck-status.json --pages 30 --overlap 2 2>&1 | tee /tmp/geo10/recheck.log
+          python research/verify_update.py /tmp/geo10/candidate.jsonl /tmp/geo10/recheck.jsonl --report /tmp/geo10/recheck-report.json
+          if ! cmp -s /tmp/geo10/candidate.jsonl /tmp/geo10/recheck.jsonl; then
+            echo 'New source records appeared during recheck; convergence not established. Review and repeat.'
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: geo10-live-evidence
+          path: |
+            /tmp/geo10/*.log
+            /tmp/geo10/*report.json
+            /tmp/geo10/*status.json
+          if-no-files-found: warn
+  production-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check public Pages and catalog identity
+        run: |
+          python - <<'PY'
+          import json, hashlib, urllib.request
+          from pathlib import Path
+          root = 'https://cuongtvee.github.io/igp-earthquake.github.io/'
+          def get(path):
+              with urllib.request.urlopen(root+path, timeout=30) as response:
+                  assert response.status == 200, response.status
+                  return response.read()
+          assert b'href="research/map/"' in get('')
+          assert b'id="map"' in get('research/map/')
+          rows=json.loads(get('research/data/events.json'))
+          report=json.loads(get('research/data/quality-report.json'))
+          assert len(rows)==report['unique_records']
+          assert report['input_sha256']==hashlib.sha256(Path('data/articles.jsonl').read_bytes()).hexdigest()
+          print('Production HTTP smoke PASS:', len(rows), 'records, source hash matched')
+          PY
