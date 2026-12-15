@@ -385,6 +385,9 @@
       <label>Độ sâu từ (km)<input type="number" name="minD" min="0" step="0.1" v-model="filters.minD"></label>
       <label>Độ sâu đến (km)<input type="number" name="maxD" min="0" step="0.1" v-model="filters.maxD"></label>
       <label>Khu vực<input name="query" v-model="filters.query" placeholder="Măng Đen…"></label>
+      <label>Trường trống (null)<select name="missing" v-model="filters.missing">
+        <option v-for="(label,key) in missingOptions" :key="key" :value="key">{{ label }}</option>
+      </select></label>
       <button class="btn" @click="resetFilters">Đặt lại</button>
     </div>
     <p v-if="filterError" role="alert">{{ filterError }}</p>
@@ -619,7 +622,7 @@
 
 <script type="module">
 import {dashboardRows} from './research/map/dashboard.mjs';
-import {filterRows, validateFilters} from './research/map/model.mjs';
+import {filterRows, validateFilters, missingOptions, safeUrl} from './research/map/model.mjs';
 import {preview, showUpdated} from './research/map/catalog-table.mjs';
 const { createApp } = Vue;
 const EDITS_KEY = "igp-earthquake-edits-v2";
@@ -627,7 +630,7 @@ const EDITS_KEY = "igp-earthquake-edits-v2";
 createApp({
   data() {
     return {
-      window,
+      window, missingOptions,
       articles: [],
       selected: null,
       error: "",
@@ -637,7 +640,7 @@ createApp({
       useEdits: false,
       autoLoadStatus: "idle",
       filters: {
-        from: "", to: "", minM: "", maxM: "", minD: "", maxD: "", query: "",
+        from: "", to: "", minM: "", maxM: "", minD: "", maxD: "", query: "", missing: "",
         search: "",
         year: "",
         locality: "",
@@ -927,11 +930,11 @@ createApp({
       const event = a.event || {};
       const raw = event.event_time_hanoi || event.event_time_gmt || "";
 
-      const isoMatch = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/);
+      const isoMatch = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?/);
       if (isoMatch) {
         return {
           date: `${isoMatch[1]}/${isoMatch[2]}/${isoMatch[3]}`,
-          time: `${isoMatch[4]}:${isoMatch[5]}:${isoMatch[6] || "00"}`
+          time: [isoMatch[4],isoMatch[5],isoMatch[6]].filter(Boolean).join(":")
         };
       }
 
@@ -1077,7 +1080,8 @@ createApp({
           "Kinh độ (°E)": this.valueOrBlank(event.longitude),
           "Độ sâu (km)": this.valueOrBlank(event.depth_km),
           "Độ lớn": this.valueOrBlank(event.magnitude),
-          "Kiểu": a.type || "M"
+          "Kiểu": a.type || "M",
+          "Ghi chú": safeUrl(a.article_url) || ""
         };
       });
     },
@@ -1091,7 +1095,8 @@ createApp({
         "Kinh độ (°E)",
         "Độ sâu (km)",
         "Độ lớn",
-        "Kiểu"
+        "Kiểu",
+        "Ghi chú"
       ];
     },
 
@@ -1130,6 +1135,10 @@ createApp({
 
       const headers = this.exportHeaders();
       const worksheet = XLSX.utils.json_to_sheet(rows, { header: headers });
+      rows.forEach((row,i)=>{
+        const url=row['Ghi chú'];
+        if(url) worksheet['I'+(i+2)]={t:'s',v:'Bản tin gốc',l:{Target:url}};
+      });
       worksheet["!cols"] = [
         { wch: 6 },
         { wch: 14 },
@@ -1138,7 +1147,8 @@ createApp({
         { wch: 12 },
         { wch: 12 },
         { wch: 10 },
-        { wch: 8 }
+        { wch: 8 },
+        { wch: 20 }
       ];
 
       const workbook = XLSX.utils.book_new();

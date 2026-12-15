@@ -6,9 +6,9 @@ import re
 from pathlib import Path
 from urllib.parse import urlparse
 if __package__:
-    from .normalize import translation_key
+    from .normalize import translation_key, is_english
 else:
-    from normalize import translation_key
+    from normalize import translation_key, is_english
 
 ITEM = re.compile(r'/tin-dong-dat/item/(\d+)(?:[-/]|$)')
 
@@ -60,8 +60,8 @@ def verify(before, after, before_quality=None, after_quality=None):
         current = {r['item_id'] for r in q1['duplicates'] if r.get('reason') == 'translation'}
         translations = current - previous
         if translations:
-            vietnamese = {translation_key(r) for r in old + new if r.get('language') != 'en'} - {None}
-            confirmed = {r.get('item_id') for r in old + new if r.get('language') == 'en'
+            vietnamese = {translation_key(r) for r in old + new if not is_english(r)} - {None}
+            confirmed = {r.get('item_id') for r in old + new if is_english(r)
                          and translation_key(r) in vietnamese}
             if not translations <= confirmed:
                 raise ValueError('Unconfirmed translation')

@@ -3,9 +3,17 @@ import {createSeismic} from './seismic-ui.mjs';
 import {createSpaceTime} from './spacetime-ui.mjs';
 import {renderSpatial,spatialLayers} from './spatial-ui.mjs';
 import {renderTemporal} from './temporal-ui.mjs';
-import {validPoint,filterRows,validateFilters,magnitudeStyle,safeUrl} from './model.mjs';
+import {missingOptions,validPoint,filterRows,validateFilters,magnitudeStyle,safeUrl} from './model.mjs';
 import {preview,showUpdated} from './catalog-table.mjs';
 const $=id=>document.getElementById(id);let rows=[],filtered=[],page=0,selected=null,map,source,clusters,layer,highlight,features=new Map();const size=30;
+const missingLabel=document.createElement('label');
+missingLabel.className='wide';
+missingLabel.textContent='Trường trống (null)';
+const missingSelect=document.createElement('select');
+missingSelect.name='missing';
+for(const [key,label] of Object.entries(missingOptions)) missingSelect.add(new Option(label,key));
+missingLabel.append(missingSelect);
+$('filters').querySelector('[type=reset]').before(missingLabel);
 let region, lastUpdate;
 function showRegionMap(){
   if(seismicActive)setSeismic(false);

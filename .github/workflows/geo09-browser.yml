@@ -62,6 +62,10 @@ jobs:
                   expect(page.locator('#status')).to_contain_text(f'{len(rows)}/{len(rows)}', timeout=60000)
                   expect(page.locator('#error')).to_have_text('')
                   assert preview_rows() == dashboard, 'Dashboard and map export rows differ'
+                  missing = sum(r['event_time_hanoi'] is None for r in rows)
+                  page.locator('select[name=missing]').select_option('event_time_hanoi')
+                  expect(page.locator('#status')).to_have_text(re.compile(rf'^{missing}/{len(rows)} sự kiện'))
+                  page.locator('select[name=missing]').select_option('')
                   metadata = json.loads(Path('_geo_site/research/data/catalog-metadata.json').read_text())
                   expected = {
                       'not_checked': 'Chưa ghi nhận lần kiểm tra thành công',
@@ -98,6 +102,8 @@ jobs:
                   page.locator('#rg-apply').click()
                   expect(page.locator('#status')).to_contain_text(f'{region_count}/{len(rows)}')
                   page.locator('#geo-preview').click()
+                  expect(page.locator('.geo-scroll > table thead th')).to_have_count(9)
+                  expect(page.locator('.geo-scroll > table thead th').last).to_have_text('Ghi chú')
                   expect(page.locator('.rg-coords tbody tr')).to_have_count(4)
                   expect(page.locator('.rg-report canvas')).to_be_visible()
                   expect(page.locator('.geo-scroll > table tbody tr')).to_have_count(region_count)

@@ -1,5 +1,5 @@
 import {areaKm2,paddedBounds} from './region.mjs';
-import {magnitudeStyle} from './model.mjs';
+import {magnitudeStyle,missingOptions} from './model.mjs';
 
 const fmt=date=>date?new Date(date).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}):'Chưa ghi nhận';
 const range=(a,b)=>(a||'…')+' – '+(b||'…');
@@ -110,7 +110,7 @@ export function regionReport(container,region,rows) {
     ['Diện tích (km²)',Number(areaKm2(points).toPrecision(9))],['Sự kiện trong vùng',rows.length],
     ['Ngày (giờ Hà Nội)',range(f.from,f.to)],['Độ lớn M',range(f.minM,f.maxM)],
     ['Độ sâu (km)',range(f.minD,f.maxD)],['Khu vực',f.query||'Tất cả'],
-    ['Cập nhật dữ liệu',fmt(updated)],['Đệm khung hình','12,5% mỗi phía']
+    ['Trường trống',missingOptions[f.missing||'']],['Cập nhật dữ liệu',fmt(updated)],['Đệm khung hình','12,5% mỗi phía']
   ];
   const coords=points.map(([x,y],i)=>[i+1,x,y]);
   const panel=document.createElement('section');
@@ -119,7 +119,7 @@ export function regionReport(container,region,rows) {
   panel.querySelector('h3').textContent=name;
   panel.querySelector('p').textContent=metadata.slice(1,5).map(([k,v])=>k+': '+(typeof v==='number'?v.toLocaleString('vi-VN'):v)).join(' · ');
   const details=document.createElement('dl');
-  for(const [label,value] of metadata.slice(5,10)){
+  for(const [label,value] of metadata.slice(5,11)){
     const dt=document.createElement('dt'),dd=document.createElement('dd');
     dt.textContent=label;dd.textContent=value;
     details.append(dt,dd);

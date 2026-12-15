@@ -2,6 +2,7 @@ import {regionReport} from './region-report.mjs';
 import {safeUrl} from './model.mjs';
 
 const labels = ['Năm','Tháng','Ngày','Giờ','Phút','Giây','Vĩ độ','Kinh độ','Độ sâu'];
+const columns = ['STT','Ngày','Thời gian','Vĩ độ (°N)','Kinh độ (°E)','Độ sâu (km)','Độ lớn','Kiểu'];
 const title = 'Danh mục động đất';
 const source = 'Nguồn: IGP · http://igp-vast.vn/index.php/vi/tin-dong-dat';
 const numeric = value => Number.isFinite(value) ? value : null;
@@ -30,19 +31,34 @@ function magnitude(record, edited) {
   return parsed >= -2 && parsed <= 10 ? parsed : null;
 }
 
-export function tableRows(records, isEdited = ()=>false, includeSource = false) {
+export function tableRows(records, isEdited = ()=>false, includeSource = false, compact = false) {
   return records.map(record => {
     const e = record.event ?? record;
     const parts = localParts(e);
     const values = [...Array.from({length:6}, (_,i)=>numeric(parts[i])),
       ...[e.latitude,e.longitude,e.depth_km].map(numeric),magnitude(record,isEdited(record))];
-    return {values, url:safeUrl(record.article_url)};
+    return {values, url:safeUrl(record.article_url), type:record.type || 'M'};
   }).sort(({values:a,url:urlA},{values:b,url:urlB})=>{
     for (let i=0;i<a.length;i++) {
-      if (a[i] !== b[i]) return (a[i] ?? Infinity) - (b[i] ?? Infinity);
+      if (a[i] === b[i]) continue;
+      if (a[i] == null) return 1;
+      if (b[i] == null) return -1;
+      return compact && i<6 ? b[i]-a[i] : a[i]-b[i];
     }
     return (urlA ?? '').localeCompare(urlB ?? '');
-  }).map(({values,url},i)=>includeSource ? [i+1,...values,url] : [i+1,...values]);
+  }).map(({values,url,type},i)=>{
+    let cells=values;
+    if (compact) {
+      const [y,m,d,h,min,sec,...measurements]=values;
+      const pad=n=>String(n).padStart(2,'0');
+      const date=y==null ? null : [y,pad(m),pad(d)].join('/');
+      const clock=[pad(h),pad(min)];
+      if (sec!=null) clock.push((sec<10?'0':'')+sec);
+      const time=h==null ? null : clock.join(':');
+      cells=[date,time,...measurements,type];
+    }
+    return includeSource ? [i+1,...cells,url] : [i+1,...cells];
+  });
 }
 
 export function showUpdated(target, stamp) {
@@ -64,26 +80,31 @@ async function loadExcel() {
   });
 }
 
-async function download(rows, includeSource, addRegion) {
+async function download(rows, includeSource, addRegion, compact) {
   await loadExcel();
   const book = new window.ExcelJS.Workbook();
-  const sheet = book.addWorksheet(title, {views:[{state:'frozen',ySplit:5}],
-    pageSetup:{paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:'3:5'}});
-  const widths = [7,9,9,9,8,8,13,13,14,12,9];
+  const sheet = book.addWorksheet(title, {views:[{state:'frozen',ySplit:compact?1:5}],
+    pageSetup:{paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:compact?'1:1':'3:5'}});
+  const widths = compact ? [8,16,18,14,15,15,12,10] : [7,9,9,9,8,8,13,13,14,12,9];
   if (includeSource) widths.push(17);
   sheet.columns = widths.map(width=>({width}));
-  sheet.addRows([[title],[source],['STT','Thời gian (giờ HN)',,,,,,'Vị trí',,,'Mag.'],
-    [null,...labels],[null,null,null,null,null,null,null,null,null,'(km)']]);
-  const last = includeSource ? 'L' : 'K';
-  if (includeSource) {
-    sheet.getCell('L3').value = 'Ghi chú';
-    sheet.mergeCells('L3:L5');
+  if (compact) {
+    sheet.addRow(includeSource ? [...columns,'Ghi chú'] : columns);
+    sheet.autoFilter=includeSource?'A1:I1':'A1:H1';
+  } else {
+    sheet.addRows([[title],[source],['STT','Thời gian (giờ HN)',,,,,,'Vị trí',,,'Mag.'],
+      [null,...labels],[null,null,null,null,null,null,null,null,null,'(km)']]);
+    const last = includeSource ? 'L' : 'K';
+    if (includeSource) {
+      sheet.getCell('L3').value = 'Ghi chú';
+      sheet.mergeCells('L3:L5');
+    }
+    for (const range of ['A1:'+last+'1','A2:'+last+'2','A3:A5','B3:G3','H3:J3','K3:K5',
+      ...Array.from('BCDEFGHI',c=>c+'4:'+c+'5')]) sheet.mergeCells(range);
   }
-  for (const range of ['A1:'+last+'1','A2:'+last+'2','A3:A5','B3:G3','H3:J3','K3:K5',
-    ...Array.from('BCDEFGHI',c=>c+'4:'+c+'5')]) sheet.mergeCells(range);
   for (const row of rows) {
-    const values = row.slice(0,11);
-    if (includeSource && row[11]) values.push({text:'Bản tin gốc',hyperlink:row[11]});
+    const values = row.slice(0,-1);
+    if (includeSource && row.at(-1)) values.push({text:'Bản tin gốc',hyperlink:row.at(-1)});
     sheet.addRow(values);
   }
   const edge = {style:'thin'};
@@ -91,10 +112,11 @@ async function download(rows, includeSource, addRegion) {
     row.height = i===1 ? 26 : 19;
     for (let col=1;col<=widths.length;col++) {
       const cell = row.getCell(col);
-      cell.font = {name:'Times New Roman',size:i===1?15:11,bold:i>=3&&i<=5,italic:i<=2};
+      cell.font = {name:'Times New Roman',size:!compact&&i===1?15:11,bold:compact?i===1:i>=3&&i<=5,italic:!compact&&i<=2};
       if (cell.hyperlink) cell.font = {...cell.font,underline:true,color:{argb:'FF0755A5'}};
       cell.alignment = {horizontal:'center',vertical:'middle'};
-      if (i>=3) cell.border = {top:edge,bottom:edge,left:edge,right:edge};
+      if (compact && i===1) cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFE1EFF1'}};
+      if (compact || i>=3) cell.border = {top:edge,bottom:edge,left:edge,right:edge};
     }
   });
   if(addRegion) await addRegion(book);
@@ -109,13 +131,14 @@ async function download(rows, includeSource, addRegion) {
 
 export function preview(records, isEdited, region) {
   if (!records.length) return;
-  const rows = tableRows(records, isEdited, true);
+  let rows;
   const dialog = document.createElement('dialog');
   dialog.className = 'geo-preview';
   dialog.setAttribute('aria-labelledby','geo-caption');
   dialog.innerHTML = '<div class="geo-actions"><div><strong id="geo-caption">'+title+'</strong>'+
-    '<div>'+rows.length.toLocaleString('vi-VN')+' dòng · Giờ Hà Nội (UTC+7)</div></div>'+
-    '<label class="geo-source-option"><input type="checkbox"> Ghi chú (link bản tin gốc)</label>'+
+    '<div>'+records.length.toLocaleString('vi-VN')+' dòng · Giờ Hà Nội (UTC+7)</div></div>'+
+    '<select class="geo-format" aria-label="Mẫu Excel"><option value="compact">Ngày và thời gian</option><option value="split">Tách năm, tháng, ngày</option></select>'+
+    '<label class="geo-source-option"><input type="checkbox" checked> Ghi chú (link bản tin gốc)</label>'+
     '<button class="geo-excel">Xuất Excel (.xlsx)</button><button class="geo-close">Đóng</button></div>'+
     '<div class="geo-scroll" tabindex="0"><table><thead><tr><th rowspan="3">STT</th>'+
     '<th colspan="6">Thời gian (giờ HN)</th><th colspan="3">Vị trí</th><th rowspan="3">Mag.</th></tr><tr>'+
@@ -123,45 +146,50 @@ export function preview(records, isEdited, region) {
     '</tr><tr><th>(km)</th></tr></thead><tbody></tbody></table></div>'+
     '<div class="geo-note">'+source+' · Ô trống là dữ liệu chưa có.<div role="alert"></div></div>';
   const body = dialog.querySelector('tbody');
-  for (const values of rows) {
-    const tr = body.insertRow();
-    for (const value of values.slice(0,11)) tr.insertCell().textContent = value ?? '';
-  }
-  const option = dialog.querySelector('.geo-source-option input');
-  const header = dialog.querySelector('thead tr');
-  option.onchange = ()=>{
-    if (!option.checked) {
-      header.deleteCell(-1);
-      for (const tr of body.rows) tr.deleteCell(-1);
-      return;
+  const head = dialog.querySelector('thead');
+  const splitHead=head.innerHTML;
+  const option=dialog.querySelector('.geo-source-option input');
+  const format=dialog.querySelector('.geo-format');
+  function render(){
+    const compact = format.value==='compact';
+    rows=tableRows(records,isEdited,true,compact);
+    head.innerHTML=compact?'<tr>'+columns.map(c=>'<th>'+c+'</th>').join('')+'</tr>':splitHead;
+    if (option.checked) {
+      const heading=document.createElement('th');
+      heading.rowSpan=compact?1:3;
+      heading.textContent='Ghi chú';
+      head.rows[0].append(heading);
     }
-    const heading = document.createElement('th');
-    heading.rowSpan = 3;
-    heading.textContent = 'Ghi chú';
-    header.append(heading);
-    rows.forEach((values,i)=>{
-      const cell = body.rows[i].insertCell();
-      if (!values[11]) return;
-      const link = document.createElement('a');
-      link.href = values[11];
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.textContent = 'Bản tin gốc';
-      link.title = values[11];
+    body.replaceChildren();
+    for (const values of rows) {
+      const tr=body.insertRow();
+      for (const v of values.slice(0,-1)) tr.insertCell().textContent=v??'';
+      if (!option.checked) continue;
+      const cell=tr.insertCell();
+      const url=values.at(-1);
+      if (!url) continue;
+      const link=document.createElement('a');
+      link.href=url;
+      link.target='_blank';
+      link.rel='noopener noreferrer';
+      link.textContent='Bản tin gốc';
+      link.title=url;
       cell.append(link);
-    });
-  };
+    }
+  }
+  format.onchange=option.onchange=render;
+  render();
   const addRegion=region && regionReport(dialog.querySelector('.geo-scroll'),region,records);
   const button = dialog.querySelector('.geo-excel');
   button.onclick = async ()=>{
     const error = dialog.querySelector('[role=alert]');
     error.textContent = '';
     button.disabled = true;
-    option.disabled = true;
+    format.disabled = option.disabled = true;
     button.textContent = 'Đang tạo Excel…';
-    try { await download(rows,option.checked,addRegion); }
+    try { await download(rows,option.checked,addRegion,format.value==='compact'); }
     catch { error.textContent = 'Không tạo được file Excel. Kiểm tra kết nối mạng rồi thử lại.'; }
-    finally { option.disabled = button.disabled = false; button.textContent = 'Xuất Excel (.xlsx)'; }
+    finally { format.disabled = option.disabled = button.disabled = false; button.textContent = 'Xuất Excel (.xlsx)'; }
   };
   dialog.querySelector('.geo-close').onclick = ()=>dialog.close();
   dialog.onclose = ()=>dialog.remove();

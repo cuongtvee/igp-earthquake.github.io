@@ -39,3 +39,11 @@ test('recovers raw magnitude only for unedited legacy articles',()=>{
   article.event.magnitude = 0;
   assert.equal(tableRows([article])[0][10],0);
 });
+
+test('compact worksheet is newest first, preserves minute precision, and puts unknown dates last',()=>{
+  const rows=tableRows([{}, {event_time_hanoi:'2026-01-02T01:02+07:00'},
+    {event_time_hanoi:'2026-12-14T17:18:24+07:00',latitude:14.781,longitude:108.304,depth_km:8.1,magnitude:2.6,article_url:'https://igp-vast.vn/item/1'}],undefined,true,true);
+  assert.deepEqual(rows[0],[1,'2026/12/14','17:18:24',14.781,108.304,8.1,2.6,'M','https://igp-vast.vn/item/1']);
+  assert.equal(rows[1][2],'01:02');
+  assert.equal(rows[2][1],null);
+});
