@@ -52,7 +52,7 @@ jobs:
       - name: Read-only live crawl (candidate only)
         run: |
           set -o pipefail
-          python research/crawl.py --input /tmp/geo10/candidate.jsonl --status /tmp/geo10/candidate-status.json --scheme http --pages 30 --overlap 2 2>&1 | tee /tmp/geo10/crawl.log
+          python research/crawl.py --input /tmp/geo10/candidate.jsonl --status /tmp/geo10/candidate-status.json --evidence /tmp/geo10/candidate-evidence --scheme http --pages 30 --overlap 2 2>&1 | tee /tmp/geo10/crawl.log
       - name: Verify append-only and identity invariants
         run: |
           python research/verify_update.py /tmp/geo10/baseline.jsonl /tmp/geo10/candidate.jsonl --report /tmp/geo10/append-report.json
@@ -81,7 +81,7 @@ jobs:
           set -o pipefail
           cp /tmp/geo10/candidate.jsonl /tmp/geo10/recheck.jsonl
           cp /tmp/geo10/candidate-status.json /tmp/geo10/recheck-status.json
-          python research/crawl.py --input /tmp/geo10/recheck.jsonl --status /tmp/geo10/recheck-status.json --scheme http --pages 30 --overlap 2 2>&1 | tee /tmp/geo10/recheck.log
+          python research/crawl.py --input /tmp/geo10/recheck.jsonl --status /tmp/geo10/recheck-status.json --evidence /tmp/geo10/recheck-evidence --scheme http --pages 30 --overlap 2 2>&1 | tee /tmp/geo10/recheck.log
           python research/verify_update.py /tmp/geo10/candidate.jsonl /tmp/geo10/recheck.jsonl --report /tmp/geo10/recheck-report.json
           if ! cmp -s /tmp/geo10/candidate.jsonl /tmp/geo10/recheck.jsonl; then
             echo 'New source records appeared during recheck; convergence not established. Review and repeat.'
@@ -95,6 +95,7 @@ jobs:
             /tmp/geo10/*.log
             /tmp/geo10/*report.json
             /tmp/geo10/*status.json
+            /tmp/geo10/*-evidence/
           if-no-files-found: warn
   production-smoke:
     runs-on: ubuntu-24.04

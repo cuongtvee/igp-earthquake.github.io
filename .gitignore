@@ -3,3 +3,4 @@ __pycache__/
 _geo_site/
 research/data/
 .venv/
+/_geo_crawl_evidence/

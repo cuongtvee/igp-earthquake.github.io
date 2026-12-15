@@ -39,8 +39,15 @@ jobs:
           cp data/articles.jsonl /tmp/geo-before.jsonl
           python research/normalize.py
           cp research/data/quality-report.json /tmp/geo-before-quality.json
-          python research/crawl.py --scheme http
+          python research/crawl.py --scheme http --evidence /tmp/geo-crawl-evidence
           python research/verify_update.py /tmp/geo-before.jsonl data/articles.jsonl
+      - name: Archive crawler evidence
+        if: always() && (github.event_name == 'schedule' || inputs.crawl == true)
+        uses: actions/upload-artifact@v4
+        with:
+          name: geo-production-crawl-evidence
+          path: /tmp/geo-crawl-evidence/
+          if-no-files-found: warn
       - run: python research/normalize.py
       - run: python research/validate.py
       - if: github.event_name == 'schedule' || inputs.crawl == true

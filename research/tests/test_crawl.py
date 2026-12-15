@@ -27,7 +27,7 @@ class IncrementalTest(unittest.TestCase):
     return ''.join(f'<a href="/index.php/vi/tin-dong-dat/item/{v}-test">x</a>' for v in listing[i])
    return 'article'
   with patch('crawl.RobotFileParser') as rp, patch('crawl.fetch',side_effect=fake_fetch), patch('crawl.article',side_effect=lambda html,url,item:{'item_id':item,'article_url':url}):
-   return crawl(self.path,**kwargs)
+   return crawl(self.path,step=10,**kwargs)
  def test_overlap_stops_and_is_idempotent(self):
   pages=[['4','5'],['1','2'],['3']]
   self.assertEqual(self.run_mock(pages,pages=3),2)
@@ -69,3 +69,60 @@ class ProtocolAndStatusTest(unittest.TestCase):
    self.assertEqual(b['last_checked_utc'],t2.isoformat())
    self.assertEqual(b['status'],'no_change')
    self.assertEqual(json.loads(p.read_text()),b)
+
+class RobustCrawlerTest(unittest.TestCase):
+ def test_source_offsets(self):
+  from crawl import next_offset,BASE
+  html='<a href="?limitstart=12">3</a><a href="?limitstart=6">2</a><a href="https://evil.test/index.php/vi/tin-dong-dat?limitstart=1">bad</a>'
+  self.assertEqual(next_offset(html,BASE,0),6)
+  self.assertEqual(next_offset(html,BASE,6),12)
+  self.assertIsNone(next_offset(html,BASE,12))
+
+ def test_time_variants(self):
+  from crawl import event_time
+  for text in ('Vào hồi 22:34:18 (UTC), ngày 10/05/2026',
+               'Hồi 22 giờ 34 phút 18 giây ngày 10 tháng 5 năm 2026 (giờ GMT)',
+               'Vào hồi 05:34:18 (giờ Hà Nội) ngày 11/05/2026',
+               'Vào hồi 05:34:18 (UTC+7) ngày 11/05/2026'):
+   self.assertEqual(event_time(text)[0].isoformat(),'2026-05-10T22:34:18+00:00')
+  self.assertEqual(event_time('Vào hồi 22:34:18.125 (GMT) ngày 10/05/2026')[0].microsecond,125000)
+
+ def test_no_invented_timezone_or_seconds(self):
+  from crawl import event_time
+  for text in ('Vào hồi 22:34:18 ngày 10/05/2026','Vào hồi 22:34 (GMT) ngày 10/05/2026'):
+   with self.assertRaises(ValueError):event_time(text)
+
+ def test_conflicting_times(self):
+  from crawl import event_time
+  with self.assertRaisesRegex(ValueError,'conflicting'):
+   event_time('Vào hồi 22:34:18 (GMT) ngày 10/05/2026. Vào hồi 23:34:18 (GMT) ngày 10/05/2026')
+
+ def test_auto_pagination_and_quarantine(self):
+  with TemporaryDirectory() as tmp:
+   root=Path(tmp);p=root/'input.jsonl';p.write_text('{"item_id":"1"}\n{"item_id":"2"}\n');original=p.read_bytes()
+   def listing(ids,next_):
+    return ''.join(f'<a href="/index.php/vi/tin-dong-dat/item/{i}-test">x</a>' for i in ids)+(f'<a href="?limitstart={next_}">next</a>' if next_ is not None else '')
+   pages={0:listing(['3','4'],6),6:listing(['1'],12),12:listing(['2'],None)}
+   def fake_fetch(url,robots):
+    if 'limitstart=' in url:return pages[int(url.split('=')[-1])]
+    return '<p>unrecognized source bulletin</p>'
+   def fake_article(html,url,item):
+    if item=='3':raise ValueError('unknown time')
+    return {'item_id':item,'article_url':url}
+   with patch('crawl.RobotFileParser'),patch('crawl.fetch',side_effect=fake_fetch),patch('crawl.article',side_effect=fake_article):
+    with self.assertRaisesRegex(RuntimeError,'unresolved'):crawl(p,pages=3,evidence=root/'evidence')
+   self.assertEqual(p.read_bytes(),original)
+   report=json.loads((root/'evidence/crawl-report.json').read_text())
+   self.assertEqual([r['offset'] for r in report['pages']],[0,6,12])
+   self.assertEqual(report['parsed_records'],1)
+   self.assertTrue(report['known_overlap_reached'])
+   self.assertEqual(report['failures'][0]['item_id'],'3')
+   self.assertTrue((root/'evidence/failed-3.html').exists())
+
+ def test_missing_forward_link_fails_closed(self):
+  with TemporaryDirectory() as tmp:
+   p=Path(tmp)/'input.jsonl';p.write_text('{"item_id":"1"}\n')
+   original=p.read_bytes()
+   with patch('crawl.RobotFileParser'),patch('crawl.fetch',return_value='<a href="/index.php/vi/tin-dong-dat/item/1-test">x</a>'):
+    with self.assertRaisesRegex(RuntimeError,'forward source pagination'):crawl(p,pages=3)
+   self.assertEqual(p.read_bytes(),original)
