@@ -1,0 +1,13 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {frequency,maxc,gr,intervals,energy,comparison,analyze} from './seismic.mjs';
+const rows=ms=>ms.map((m,i)=>({event_id:String(i),magnitude:m,location_text:'Măng Đen',event_time_utc:new Date(Date.UTC(2026,0,1,i)).toISOString()}));
+test('frequency including gaps and missing',()=>{const r=frequency(rows([2,2.2,null]));assert.deepEqual(r.bins.map(x=>x.count),[1,0,1]);assert.deepEqual(r.bins.map(x=>x.cumulative),[2,1,1]);assert.equal(r.excluded,1);});
+test('MAXC tie highest',()=>assert.equal(maxc(rows([2,2,3,3])),3));
+test('empty catalog',()=>{assert.equal(maxc([]),null);assert.equal(analyze([]).fit,null);});
+test('Aki Utsu formula',()=>{const f=gr(rows([2,2.2,2.4]),2,.1,2);assert.ok(Math.abs(f.b-Math.LOG10E/.25)<1e-10);assert.ok(Math.abs(f.a-(Math.log10(3)+2*f.b))<1e-10);assert.equal(f.se,null);});
+test('small or constant samples suppressed',()=>{assert.equal(gr(rows([2,2.1]),2).b,null);assert.equal(gr(rows([2,2]),2,.1,2).b,null);});
+test('large sample standard error',()=>{const f=gr(rows(Array.from({length:100},(_,i)=>2+i%2*.2)),2);assert.equal(f.se,f.b/10);});
+test('invalid parameters',()=>{assert.throws(()=>frequency([],0));assert.throws(()=>gr([],2.05));});
+test('interevent sorting and missing',()=>{const r=rows([2,3,4]);r.push({});const f=intervals(r.reverse());assert.equal(f.medianHours,1);assert.equal(f.excluded,1);});
+test('energy ratio',()=>assert.ok(Math.abs(energy(rows([3])).total/energy(rows([2])).total-10**1.5)<1e-10));
+test('comparison common threshold and counts',()=>{const r=rows([2,2.2,3]);r[2].location_text='Other';const c=comparison(r,2,.1,2);assert.equal(c.reduce((a,g)=>a+g.count,0),3);assert.ok(c.every(g=>g.fit.mc===2));});
+test('reproducible export',()=>{const r=rows([2,2.2]);r[0].article_url='https://example.org/1';const x=analyze(r,{manualMc:2,minN:2});assert.equal(x.provenance[0].article_url,r[0].article_url);assert.deepEqual(x,analyze(r,{manualMc:2,minN:2}));});

@@ -1,0 +1,30 @@
+name: GEO catalog quality
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['data/**', 'research/**', '.github/workflows/**']
+  push:
+    paths: ['data/articles.jsonl', 'research/**', '.github/workflows/**']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m unittest discover -s research/tests -v
+      - run: node --test research/map/*.test.mjs
+      - run: python research/normalize.py
+      - run: python research/validate.py
+      - run: node research/map/acceptance.mjs
+      - run: python research/build_site.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geo-catalog-quality
+          path: research/data/
