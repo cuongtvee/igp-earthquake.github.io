@@ -50,7 +50,14 @@ def main():
     rows=json.loads((out/'research/data/events.json').read_text())
     status=Path('data/geo-crawl-status.json')
     metadata={'built_at_utc':datetime.now(timezone.utc).isoformat(),'latest_event_utc':max((r['event_time_utc'] for r in rows if r['event_time_utc']),default=None),'last_data_update_utc':None}
-    if status.is_file():metadata['last_data_update_utc']=json.loads(status.read_text()).get('last_data_update_utc')
+    metadata.update(last_checked_utc=None,update_status='not_checked',new_articles=None,source_protocol=None)
+    if status.is_file():
+        state=json.loads(status.read_text(encoding='utf-8'))
+        metadata.update(last_data_update_utc=state.get('last_data_update_utc'),
+                        last_checked_utc=state.get('last_checked_utc'),
+                        update_status=state.get('status','not_checked'),
+                        new_articles=state.get('new_articles'),
+                        source_protocol=state.get('source_protocol'))
     (out/'research/data/catalog-metadata.json').write_text(json.dumps(metadata,indent=2)+'\n',encoding='utf-8')
 
 
