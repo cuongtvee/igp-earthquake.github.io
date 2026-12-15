@@ -21,6 +21,10 @@ class TestUpdate(unittest.TestCase):
         self.b.write_bytes(self.a.read_bytes()+record(3))
         self.assertEqual(verify(self.a,self.b)['added_records'],1)
 
+    def test_http_source(self):
+        self.b.write_bytes(self.a.read_bytes()+record(3).replace(b'https://',b'http://'))
+        self.assertEqual(verify(self.a,self.b)['added_records'],1)
+
     def test_no_change(self):
         self.b.write_bytes(self.a.read_bytes())
         self.assertEqual(verify(self.a,self.b)['added_records'],0)

@@ -14,3 +14,6 @@ The geo10-live workflow on dev/geo-10 uses read-only credentials and a temporary
 - Treat missing source fields and historical backfill as separate scientific data-quality work.
 
 No schedule activation or production data mutation in Phase A.
+
+## GEO-10a.1: protocol and update status
+Live diagnostic run 49442212626: HTTPS robots endpoint connection refused, HTTP robots endpoint returned 200. Use explicit official HTTP transport (no automatic downgrade or skipped robots checks); HTTPS remains selectable. HTTP has no TLS authenticity guarantee. Preserve actual HTTP article URLs and reconcile IDs across schemes. Each successful crawl writes last_checked_utc, status updated/no_change and new_articles; last_data_update_utc changes only on additions. Failed runs do not publish a misleading successful status; use the linked Actions run for latest attempt/failure. Production status-only commits are allowed after validation even when no records are added. Schedule remains gated.

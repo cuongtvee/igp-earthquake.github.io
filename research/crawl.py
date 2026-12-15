@@ -7,7 +7,7 @@ from urllib.request import Request, urlopen
 from urllib.robotparser import RobotFileParser
 from datetime import datetime, timezone, timedelta
 from normalize import normalize
-BASE='https://igp-vast.vn/index.php/vi/tin-dong-dat'
+BASE='http://igp-vast.vn/index.php/vi/tin-dong-dat'  # Official HTTP endpoint; HTTPS refused in live CI.
 AGENT='GEOResearchCatalog/1.0'
 ITEM=re.compile(r'/tin-dong-dat/item/(\d+)(?:[-/]|$)')
 class Page(HTMLParser):
@@ -31,11 +31,11 @@ class Page(HTMLParser):
 def parse(html):
     p=Page();p.feed(html);return p
 
-def links(html):
+def links(html,base=BASE):
     result={}
     for href in parse(html).links:
-        url=urljoin(BASE+'/',href);u=urlparse(url);m=ITEM.search(u.path)
-        if u.scheme in ('http','https') and u.netloc=='igp-vast.vn' and m:result[m[1]]=u._replace(scheme='https',query='',fragment='').geturl()
+        url=urljoin(base+'/',href);u=urlparse(url);m=ITEM.search(u.path)
+        if u.scheme in ('http','https') and u.netloc=='igp-vast.vn' and m:result[m[1]]=u._replace(scheme=urlparse(base).scheme,query='',fragment='').geturl()
     return result
 
 def article(html,url,item):
@@ -56,14 +56,16 @@ def article(html,url,item):
 
 def fetch(url,robots):
     if not robots.can_fetch(AGENT,url):raise RuntimeError('robots.txt disallows '+url)
-    time.sleep(2)
+    time.sleep(max(2,robots.crawl_delay(AGENT) or 0))
     with urlopen(Request(url,headers={'User-Agent':AGENT}),timeout=30) as r:
-        if urlparse(r.geturl()).netloc!='igp-vast.vn':raise RuntimeError('unexpected redirect')
+        if (urlparse(r.geturl()).scheme,urlparse(r.geturl()).netloc)!=(urlparse(url).scheme,'igp-vast.vn'):raise RuntimeError('unexpected source origin redirect')
         data=r.read(4_000_001)
         if len(data)>4_000_000:raise RuntimeError('response too large')
         return data.decode(r.headers.get_content_charset() or 'utf-8',errors='strict')
 
-def crawl(path,pages=30,step=10,*,mode='incremental',start_page=0,overlap=2):
+def crawl(path,pages=30,step=10,*,mode='incremental',start_page=0,overlap=2,scheme='http'):
+    if scheme not in ('http','https'):raise ValueError('unsupported source protocol')
+    base=BASE.replace('http://',scheme+'://',1)
     original=path.read_bytes();known=set()
     for line in original.decode('utf-8').splitlines():
         if not line.strip():continue
@@ -72,10 +74,11 @@ def crawl(path,pages=30,step=10,*,mode='incremental',start_page=0,overlap=2):
         m=ITEM.search(urlparse(a.get('article_url') or '').path)
         if m:known.add(m[1])
     new=[];seen=set();streak=0;previous=None;complete=False
-    robots=RobotFileParser('https://igp-vast.vn/robots.txt');robots.read()
+    robots=RobotFileParser(scheme+'://igp-vast.vn/robots.txt');robots.read()
     for i in range(start_page,start_page+pages):
-        found=links(fetch(f'{BASE}?limitstart={i*step}',robots))
+        found=links(fetch(f'{base}?limitstart={i*step}',robots),base)
         if not found:raise RuntimeError('No article links found; listing parser or end of archive requires review')
+        print(f'Listing page {i}: {len(found)} IDs, {sum(item not in known for item in found)} unknown',flush=True)
         signature=frozenset(found)
         if signature==previous:raise RuntimeError('Repeated listing page; pagination requires review')
         previous=signature
@@ -93,11 +96,24 @@ def crawl(path,pages=30,step=10,*,mode='incremental',start_page=0,overlap=2):
             tmp=f.name;f.write(original);f.write(b'\n' if original and not original.endswith(b'\n') else b'');f.write(''.join(json.dumps(a,ensure_ascii=False)+'\n' for a in new).encode())
         os.replace(tmp,path)
     return len(new)
+def write_status(path,count,mode,scheme,now=None):
+    """Record successful checks, including no-change checks; preserve last data update."""
+    stamp=(now or datetime.now(timezone.utc)).isoformat()
+    previous=json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    status={'last_checked_utc':stamp,
+            'last_data_update_utc':stamp if count else previous.get('last_data_update_utc'),
+            'new_articles':count,'mode':mode,'source_protocol':scheme,
+            'status':'updated' if count else 'no_change'}
+    path.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent,mode='w',encoding='utf-8',delete=False) as tmp:
+        json.dump(status,tmp,ensure_ascii=False,indent=2)
+        tmp.write('\n')
+    os.replace(tmp.name,path)
+    return status
+
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--input',type=Path,default=Path('data/articles.jsonl'));p.add_argument('--pages',type=int,default=30);p.add_argument('--step',type=int,default=10);p.add_argument('--mode',choices=['incremental','backfill'],default='incremental');p.add_argument('--start-page',type=int,default=0);p.add_argument('--overlap',type=int,default=2);p.add_argument('--status',type=Path,default=Path('data/geo-crawl-status.json'));a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--input',type=Path,default=Path('data/articles.jsonl'));p.add_argument('--pages',type=int,default=30);p.add_argument('--step',type=int,default=10);p.add_argument('--mode',choices=['incremental','backfill'],default='incremental');p.add_argument('--start-page',type=int,default=0);p.add_argument('--overlap',type=int,default=2);p.add_argument('--status',type=Path,default=Path('data/geo-crawl-status.json'));p.add_argument('--scheme',choices=['http','https'],default='http');a=p.parse_args()
     if not 1<=a.pages<=100 or not 1<=a.step<=100 or a.start_page<0 or not 1<=a.overlap<=a.pages or (a.mode=='incremental' and a.start_page):p.error('invalid page configuration')
-    count=crawl(a.input,a.pages,a.step,mode=a.mode,start_page=a.start_page,overlap=a.overlap)
+    count=crawl(a.input,a.pages,a.step,mode=a.mode,start_page=a.start_page,overlap=a.overlap,scheme=a.scheme)
     print('New articles:',count)
-    if count:
-        a.status.parent.mkdir(parents=True,exist_ok=True)
-        a.status.write_text(json.dumps({'last_data_update_utc':datetime.now(timezone.utc).isoformat(),'new_articles':count,'mode':a.mode},indent=2)+'\n',encoding='utf-8')
+    write_status(a.status,count,a.mode,a.scheme)

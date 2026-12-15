@@ -35,7 +35,8 @@ def verify(before, after, before_quality=None, after_quality=None):
     for row in new:
         ids = identities(row)
         url = urlparse(row.get('article_url') or '')
-        if len(ids) != 1 or url.scheme != 'https' or url.hostname != 'igp-vast.vn':
+        m = ITEM.search(url.path)
+        if len(ids) != 1 or url.scheme not in ('http','https') or url.netloc != 'igp-vast.vn' or not m or str(row.get('item_id')) != m[1]:
             raise ValueError('Invalid or conflicting new article identity')
         if ids & known:
             raise ValueError('Duplicate appended article identity')
