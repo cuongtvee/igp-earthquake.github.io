@@ -1,8 +1,8 @@
 {
-  "last_checked_utc": "2026-12-19T20:00:01.087877+00:00",
+  "last_checked_utc": "2026-12-20T01:30:53.996453+00:00",
   "last_data_update_utc": "2026-12-19T20:00:01.087877+00:00",
-  "new_articles": 1,
+  "new_articles": 0,
   "mode": "incremental",
   "source_protocol": "http",
-  "status": "updated"
+  "status": "no_change"
 }
